@@ -1,0 +1,15 @@
+Package: cytoElements
+Title: Elements to Build Cytometry Analysis Pipelines
+Version: 0.0.0.9000
+Authors@R: 
+    person(given = "Samuel",
+           family = "Granjeaud",
+           role = c("aut", "cre"),
+           email = "samuel.granjeaud@inserm.fr",
+           comment = c(ORCID = "0000-0001-9245-1535"))
+Description: CytoElements centralizes various functions and methods.
+License: MIT + file LICENSE
+Encoding: UTF-8
+LazyData: true
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.1.0
