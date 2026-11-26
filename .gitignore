@@ -6,3 +6,4 @@ wip*.*
 inst/doc
 .positai
 man/*
+dev/*
