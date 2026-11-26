@@ -22,19 +22,21 @@ fb_read_pheno <- function(
   if (any(colnames(pheno) == "batch_id"))
     pheno$batch_id <- as.character(pheno$batch_id)
   pheno <- as.data.frame(pheno)
+  if ("file_name" %in% colnames(pheno))
+    pheno$file_name <- fb_slash(pheno$file_name)
   if (testClass(pheno, "data.frame")) {
     # TODO: check that it is a pheno file
   }
   # TODO: check same number of lines
   # TODO: check lines are matching
   # check sample_id is included in file_name
-  test = sapply(seq(nrow(pheno)), function(i) {
-    res = grep(pheno$sample_id[i], basename(pheno$file_name[i]))
-    length(res) == 1
-  })
-  if (!all(test == TRUE)) {
-    stop("sample_id is not of file_name in the meta Excel: ",
-         paste(pheno$sample_id[test], collapse = ", "))
+  # (as plain text: a sample_id may hold characters such as "(", "+" or ".")
+  test <- vapply(seq_len(nrow(pheno)), function(i) {
+    grepl(pheno$sample_id[i], basename(pheno$file_name[i]), fixed = TRUE)
+  }, logical(1))
+  if (!all(test)) {
+    stop("sample_id is not part of file_name in the meta Excel: ",
+         paste(pheno$sample_id[!test], collapse = ", "))
   }
   # skip test comparing in-memory to disk
   if (!is.null(fb@pheno)) {

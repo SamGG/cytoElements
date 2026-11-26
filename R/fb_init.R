@@ -1,17 +1,21 @@
 #' @title fb_initiate
 #'
-#' @description Create a flowBunch at the designed location by reading the
-#'   designated FCS. A directory is also created to keep information (panel and
-#'   phenotype of FCS files). The data measured on the cells are not loaded.
+#' @description Create a flowBunch by scanning the FCS files of a folder. The
+#'   data measured on the cells are not loaded. Nothing is written: use
+#'   \code{\link{fb_write}} to save the flowBunch (panel and phenotype of the
+#'   FCS files) in its folder.
 #'
-#' @param project_name string, name of the project which is a short name for the
-#'   current normalization process. The function creates a directory with the
-#'   project name in the project_dir.
-#' @param project_dir string, the directory in which the project resides.
+#' @param project_name string, name of the flowBunch, a short name for the
+#'   current process. It is the prefix of the files written by
+#'   \code{\link{fb_write}}.
+#' @param project_dir string, the existing folder in which the flowBunch is
+#'   written. It can be NULL for a flowBunch that is not going to be saved.
 #' @param fcs_dir string, the directory where all FCS files could be found.
 #' @param pattern string, the pattern to identify FCS files.
 #' @param cytometer string, either "mass", "flow" or "spectral". This defines
-#'   the default cofactor for transforming channels.
+#'   the default cofactor for transforming channels. Use "transformed" when the
+#'   values of the FCS files are already transformed: no transformation is
+#'   applied.
 #' @param cofactor numeric, the cofactor used as default value for the asinh
 #'   tranformation. If NA, the default value from the cytometer will be used.
 #'
@@ -40,6 +44,10 @@ fb_initiate <- function(
   # Scan FCS files
   my_fb <- fb_init_from_files(
     my_fb, dirname = fcs_dir, pattern = pattern, verbose = 1)
+  if (is.null(my_fb))
+    stop("Initialization aborted: the FCS files of ", fcs_dir,
+         " are not homogeneous (they must share the same channels), ",
+         "see the messages above.", call. = FALSE)
   # info
   fb_print(my_fb)
   # set direct and reverse transformations
@@ -126,7 +134,7 @@ fb_init_from_files <- function(
   fb@panel <- panel
   # create pheno/metadata
   pheno <- data.frame(
-    file_name = as.character(fscan[, "file_fullname"]),
+    file_name = fb_slash(as.character(fscan[, "file_fullname"])),
     sample_id = NA,
     fscan[, c("TOT", "PAR", "DATE", "BTIM", "ETIM")],
     stringsAsFactors = FALSE
@@ -139,7 +147,7 @@ fb_init_from_files <- function(
   fb@pheno <- pheno
   # store input
   fb@input$files <- files
-  fb@input$dirn <- dirname
+  fb@input$dirn <- fb_slash(dirname)
   fb@input$pattern <- pattern
   # return
   message("Initialization done.")
