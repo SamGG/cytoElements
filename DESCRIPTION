@@ -2,16 +2,44 @@ Package: cytoElements
 Title: Elements to Build Cytometry Analysis Pipelines
 Version: 0.0.0.9000
 Authors@R: 
-    person(given = "Samuel",
+    c(person(given = "Samuel",
            family = "Granjeaud",
            role = c("aut", "cre"),
            email = "samuel.granjeaud@inserm.fr",
-           comment = c(ORCID = "0000-0001-9245-1535"))
+           comment = c(ORCID = "0000-0001-9245-1535")),
+      person("Seynabou", "Sall", role = "ctb"),
+      person("Quentin", "Barbier", role = "ctb"),
+      person("Isam", "Ben Soltane", role = "ctb")
+      )
 Description: CytoElements centralizes various functions and methods.
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.1.0
+RoxygenNote: 7.3.3
+biocViews: FlowCytometry, SingleCell, Infrastructure, DataImport
 Imports:
-  grDevices
+    grDevices,
+    stats,
+    methods,
+    flowCore,
+    yaml,
+    clue,
+    dplyr,
+    S4Vectors,
+    SingleCellExperiment,
+    SummarizedExperiment,
+    checkmate,
+    data.table,
+    ggplot2,
+    ggpubr,
+    fs,
+    ggridges,
+    readxl,
+    writexl
+Suggests: 
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0),
+    ggcyto
+VignetteBuilder: knitr

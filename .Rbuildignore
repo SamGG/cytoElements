@@ -1,2 +1,7 @@
 ^cytoElements\.Rproj$
 ^\.Rproj\.user$
+wip*.*
+R/wip.R
+dev
+^\.positai$
+^\.claude$

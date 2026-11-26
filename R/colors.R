@@ -1,14 +1,19 @@
 #' Various palettes
 #'
 #' @param pal string specify the palette.
+#' @param ncol integer number of colors for gradient color map.
 #'
 #' @examples
 #' color_palette("robinson30")
 #'
 #' @export
-color_palette <- function(pal = c("robinson30", "belkina")) {
+color_palette <- function(
+  pal = c("robinson30", "belkina", "BuYlRd2", "BuYlRd3"),
+  ncol = 32
+)
+{
   pal <- match.arg(pal)
-  switch(
+  color_pal <- switch(
     pal,
     # Robinson 30 colors from F1000 paper
     robinson30 = c(
@@ -23,8 +28,18 @@ color_palette <- function(pal = c("robinson30", "belkina")) {
       "#005800", "#CC9999", "#992CCC", "#009999", "#FFFB01", "#FF48FF", "#000000",
       "#B3B3B3", "#D6246B", "#FFC386", "#824100", "#AC1600", "#1833FF", "#006629",
       "#49FA47"
+    ),
+    BuYlRd2 = rev(toupper(c(
+      "#d73027", "#f46d43", "#fdae61", "#fee090", "#ffffbf",
+      "#e0f3f8", "#abd9e9", "#74add1", "#4575b4"))
+    ),
+    BuYlRd3 = c(
+      "#323695", "#13A3F1", "#FFEECC","#FD8D3C", "#A51626"
     )
   )
+  if (substring(pal, 1, 6) %in% c("BuYlRd"))
+    color_pal <- grDevices::colorRampPalette(color_pal)(ncol)
+  color_pal
 }
 
 #' Darken a color palette
