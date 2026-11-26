@@ -1,13 +1,28 @@
+# Layout of a flowBunch on disk. A flowBunch is a folder (fb@storage$dirn); the
+# files carry the name of the flowBunch (fb@storage$basen) as prefix:
+#
+#   <dirn>/<name>-meta.xlsx        sheets "pheno" and "panel", editable
+#   <dirn>/<name>-flowBunch.rds    snapshot of the whole object (no exprs)
+#   <dirn>/backup/                 previous versions of the xlsx
+#
+# Folders written by older versions are still read: <dirn>/<name>/ holding
+# <name>-meta.xlsx and <name>-fcsBunch.RData (see fb_open).
+
+# file name patterns, %s is the name of the flowBunch
+FB_META_FMT <- "%s-meta.xlsx"
+FB_RDS_FMT <- "%s-flowBunch.rds"
+FB_RDATA_FMT <- "%s-fcsBunch.RData"  # legacy snapshot, read only
+
+
 #' @title fb_file_path
 #'
-#' @description Give the storage path of the given flowBunch. The project dirname
-#'   and basename of the flowBunch are concatenated to locate the storage directory of
-#'   the flowBunch.
+#' @description Give the storage path of the given flowBunch, which is its
+#'   folder (the storage dirname). Extra arguments are appended to the path.
 #'
 #' @param fb flowBunch
 #' @param ... string, folders to append to the path.
 #'
-#' @importFrom checkmate assertClass assertString assertDirectory
+#' @importFrom checkmate assertClass assertDirectory
 #' @export
 
 fb_file_path <- function(
@@ -15,11 +30,12 @@ fb_file_path <- function(
     ...
 ) {
   assertClass(fb, "flowBunch")
-  proj_name <- fb@storage$basen
   proj_dirname <- fb@storage$dirn
-  assertString(proj_name)
+  if (is.null(proj_dirname))
+    stop("This flowBunch has no folder yet. Give project_dir to fb_initiate(), ",
+         "or set fb@storage$dirn.", call. = FALSE)
   assertDirectory(proj_dirname)
-  file.path(proj_dirname, proj_name, ...)
+  file.path(proj_dirname, ...)
 }
 
 
@@ -42,24 +58,87 @@ fb_file_name <- function(
   assertClass(fb, "flowBunch")
   assertString(s_format, null.ok = TRUE)
   if (is.null(s_format)) return(NULL)
+  proj_name <- fb@storage$basen
+  assertString(proj_name)
   if (!grepl("%s", s_format, fixed = TRUE))
     s_format <- paste0("%s", s_format)
-  proj_name <- fb@storage$basen
   fb_file_path(fb, sprintf(s_format, proj_name))
+}
+
+
+# Move a file over another one. An existing target is replaced; the move fails
+# when the target is open in another program (Excel locks its files).
+fb_replace_file <- function(
+    tmp,
+    file
+) {
+  ok <- suppressWarnings(file.rename(tmp, file))
+  if (!ok)
+    stop("Cannot write '", file, "'. Is it open in another program (Excel)? ",
+         "Close it and try again.", call. = FALSE)
+  invisible(file)
+}
+
+
+# Copy a file to the backup folder beside it, with a time tag in its name, then
+# keep the most recent backups of this file only. A previous backup is never
+# overwritten (a counter is added when the time tag is the same). The number of
+# backups to keep is the option "cytoElements.backups", 5 by default; 0 means
+# no backup at all.
+fb_backup_file <- function(
+    file,
+    keep = ce_get_option("backups", 5)
+) {
+  assertString(file)
+  assertFileExists(file)
+  assertCount(keep)
+  if (keep == 0) return(invisible(NULL))
+  backup_dir <- file.path(dirname(file), "backup")
+  dir.create(backup_dir, showWarnings = FALSE)
+  base <- timetag(basename(file))
+  ext <- regmatches(base, regexpr("\\.[^.]*$", base))
+  if (length(ext) == 0) ext <- ""
+  stem <- sub("\\.[^.]*$", "", base)
+  target <- file.path(backup_dir, base)
+  k <- 1L
+  while (file.exists(target)) {
+    k <- k + 1L
+    target <- file.path(backup_dir, sprintf("%s-%d%s", stem, k, ext))
+  }
+  if (!file.copy(file, target))
+    stop("Cannot back up '", file, "' to '", target, "'.", call. = FALSE)
+  # prune the oldest backups of this file
+  own_stem <- sub("\\.[^.]*$", "", basename(file))
+  files <- list.files(backup_dir, full.names = TRUE)
+  files <- files[startsWith(basename(files), paste0(own_stem, "-"))]
+  if (length(files) > keep) {
+    ordered <- files[order(file.info(files)$mtime, files)]
+    old <- setdiff(ordered[seq_len(length(files) - keep)], target)
+    unlink(old)
+  }
+  invisible(target)
 }
 
 
 #' @title fb_write_meta
 #'
 #' @description Write pheno and panel slots to a combined Excel file with two
-#'   sheets ("pheno" and "panel").
+#'   sheets ("pheno" and "panel"). The file is written aside then moved in
+#'   place, so a failure never leaves a half-written file. When Excel (or
+#'   another program) holds the existing file, the function stops and the
+#'   existing file is untouched.
 #'
 #' @param fb flowBunch
 #' @param file string, output file path.
-#' @param backup logical, whether to back up existing file before overwriting.
+#' @param backup logical, whether to back up the existing file (in the
+#'   "backup" folder beside it) before replacing it. The number of backups kept
+#'   is the option "cytoElements.backups" (5 by default).
+#'
+#' @return the file path, invisibly.
 #'
 #' @importFrom writexl write_xlsx
-#' @importFrom checkmate assertClass
+#' @importFrom checkmate assertClass assertString assertFlag assertDirectory
+#'   assertFileExists assertCount
 #' @export
 
 fb_write_meta <- function(
@@ -69,25 +148,38 @@ fb_write_meta <- function(
 ) {
   assertClass(fb, "flowBunch")
   assertString(file)
-  assertLogical(backup)
-  if (backup && file.exists(file))
-    file.rename(file, timetag(file))
+  assertFlag(backup)
+  assertDirectory(dirname(file))
+  tmp <- tempfile(pattern = ".fb-meta-", tmpdir = dirname(file),
+                  fileext = ".xlsx")
+  on.exit(unlink(tmp), add = TRUE)
   writexl::write_xlsx(list(
     pheno = fb@pheno,
     panel = fb@panel
-  ), path = file)
+  ), path = tmp)
+  if (backup && file.exists(file))
+    fb_backup_file(file)
+  fb_replace_file(tmp, file)
   invisible(file)
 }
 
 
 #' @title fb_write
 #'
-#' @description Write the given flowBunch as panel, pheno and RData files.
+#' @description Write the given flowBunch in its folder: the pheno and panel
+#'   sheets (xlsx, previous version backed up) and a snapshot of the whole
+#'   object (rds).
 #'
 #' @param fb flowBunch
 #' @param write_exprs logical, write expressions; default to FALSE.
+#' @param overwrite logical, whether to replace a flowBunch already written in
+#'   the folder; default to TRUE. When FALSE and files exist, nothing is
+#'   written and a message tells it.
 #'
-#' @importFrom checkmate assertClass testNull assertLogical
+#' @return the paths of the written files (meta and snapshot), invisibly, or
+#'   NULL when nothing was written.
+#'
+#' @importFrom checkmate assertClass assertFlag
 #' @export
 
 fb_write <- function(
@@ -96,19 +188,23 @@ fb_write <- function(
     overwrite = TRUE
 ) {
   assertClass(fb, "flowBunch")
-  assertLogical(write_exprs)
-  assertLogical(overwrite)
-  proj_dir <- fb_file_path(fb)
-  if (testNull(proj_dir))
-    return(NULL)
-  if (dir.exists(proj_dir) && !overwrite)
-    return(invisible())
-  if (!dir.exists(proj_dir))
-    dir.create(proj_dir)
-  fb_write_meta(fb, file = fb_file_name(fb, "%s-meta.xlsx"), backup = TRUE)
+  assertFlag(write_exprs)
+  assertFlag(overwrite)
+  meta <- fb_file_name(fb, FB_META_FMT)
+  snapshot <- fb_file_name(fb, FB_RDS_FMT)
+  if (!overwrite && (file.exists(meta) || file.exists(snapshot))) {
+    message("flowBunch already on disk, not overwritten: ", fb_file_path(fb))
+    return(invisible(NULL))
+  }
+  fb_write_meta(fb, file = meta, backup = TRUE)
   if (!write_exprs)
     fb@exprs <- NULL
-  save(fb, file = fb_file_name(fb, "%s-fcsBunch.RData"))
+  tmp <- tempfile(pattern = ".fb-rds-", tmpdir = dirname(snapshot),
+                  fileext = ".rds")
+  on.exit(unlink(tmp), add = TRUE)
+  saveRDS(fb, tmp)
+  fb_replace_file(tmp, snapshot)
+  invisible(c(meta = meta, snapshot = snapshot))
 }
 
 
@@ -130,17 +226,96 @@ fb_read_meta <- function(
 ) {
   assertClass(fb, "flowBunch")
   if (missing(file))
-    file <- fb_file_name(fb, "%s-meta.xlsx")
+    file <- fb_file_name(fb, FB_META_FMT)
   assertString(file)
   assertFileExists(file)
   sheets <- readxl::excel_sheets(file)
   if (!"pheno" %in% sheets && !"panel" %in% sheets)
     stop("Excel file must contain 'pheno' and/or 'panel' sheets.")
-  if ("pheno" %in% sheets)
-    fb@pheno <- as.data.frame(readxl::read_xlsx(file, sheet = "pheno"))
+  if ("pheno" %in% sheets) {
+    pheno <- as.data.frame(readxl::read_xlsx(file, sheet = "pheno"))
+    # files written on Windows by older versions may hold "\"
+    if ("file_name" %in% colnames(pheno))
+      pheno$file_name <- fb_slash(pheno$file_name)
+    fb@pheno <- pheno
+  }
   if ("panel" %in% sheets)
     fb@panel <- as.data.frame(readxl::read_xlsx(file, sheet = "panel"))
   fb
+}
+
+
+# Names of the flowBunches found in a folder, from the names of their files.
+# Temporary files (".fb-...") and Excel lock files ("~$...") are ignored.
+fb_find_names <- function(
+    dir
+) {
+  suffix <- "-(meta\\.xlsx|flowBunch\\.rds|fcsBunch\\.RData)$"
+  files <- list.files(dir, pattern = suffix)
+  files <- files[!grepl("^(~\\$|\\.)", files)]
+  unique(sub(suffix, "", files))
+}
+
+
+# TRUE when the folder holds at least one file of the flowBunch called name.
+fb_has_files <- function(
+    dir,
+    name
+) {
+  fmts <- c(FB_META_FMT, FB_RDS_FMT, FB_RDATA_FMT)
+  any(file.exists(file.path(dir, sprintf(fmts, name))))
+}
+
+
+# Where is a flowBunch: the folder holding its files and its name.
+# - the folder itself, when project_dir holds the files (current layout, and
+#   any older folder given directly);
+# - project_dir/project_name, an older layout.
+# Without a name, the folder must hold exactly one flowBunch.
+fb_locate <- function(
+    project_dir,
+    project_name = NULL
+) {
+  if (is.null(project_name)) {
+    names <- fb_find_names(project_dir)
+    if (length(names) == 0)
+      stop("No flowBunch found in ", project_dir)
+    if (length(names) > 1)
+      stop("Several flowBunches in ", project_dir, ": ",
+           paste(names, collapse = ", "), ". Give project_name.")
+    return(list(dir = project_dir, name = names))
+  }
+  if (fb_has_files(project_dir, project_name))
+    return(list(dir = project_dir, name = project_name))
+  older <- file.path(project_dir, project_name)
+  if (dir.exists(older) && fb_has_files(older, project_name))
+    return(list(dir = older, name = project_name))
+  stop("No flowBunch '", project_name, "' in ", project_dir)
+}
+
+
+# Read the snapshot of a flowBunch: the rds, or the .RData of older versions.
+# The location (storage) is the one of the given flowBunch, whatever it was
+# when the snapshot was written, so a moved folder is found again.
+fb_read_snapshot <- function(
+    fb
+) {
+  rds <- fb_file_name(fb, FB_RDS_FMT)
+  rdata <- fb_file_name(fb, FB_RDATA_FMT)
+  if (file.exists(rds)) {
+    snapshot <- readRDS(rds)
+  } else if (file.exists(rdata)) {
+    tmp_env <- new.env()
+    load(rdata, envir = tmp_env)
+    snapshot <- get("fb", envir = tmp_env)
+  } else {
+    stop("No flowBunch snapshot ('", basename(rds), "') in ",
+         fb_file_path(fb))
+  }
+  assertClass(snapshot, "flowBunch")
+  snapshot@storage$basen <- fb@storage$basen
+  snapshot@storage$dirn <- fb@storage$dirn
+  snapshot
 }
 
 
@@ -148,48 +323,58 @@ fb_read_meta <- function(
 #'
 #' @description Create a flowBunch from one previously saved to disk. This
 #'   function reads the pheno and panel sheets by default. Alternatively, the
-#'   RData file could be used instead.
+#'   snapshot of the whole object (rds, or the RData of older versions) could
+#'   be used instead.
 #'
-#' @param project_name string, name of the project in which the flowBunch is.
-#' @param project_dir string, the directory in which the project resides.
-#' @param from, string, either 'phenopanel' or 'rdata'.
+#' @param project_name string, name of the flowBunch, the prefix of its files.
+#'   It can be omitted when the folder holds only one flowBunch.
+#' @param project_dir string, the folder of the flowBunch. For folders written
+#'   by older versions, the folder holding the "<name>" folder is accepted too.
+#' @param from string, either 'phenopanel' or 'rdata' (the snapshot).
+#' @param check_fcs logical, whether to warn about the FCS files of the pheno
+#'   table that cannot be found (see \code{\link{fb_resolve_fcs}}). Missing
+#'   files are not an error: the flowBunch may have been moved from the machine
+#'   where the FCS files are.
 #'
 #' @return a flowBunch object.
 #'
-#' @importFrom checkmate assertString assertDirectory
+#' @importFrom checkmate assertString assertDirectory assertClass assertFlag
 #' @export
 
 fb_open <- function(
-    project_name,
+    project_name = NULL,
     project_dir,
-    from = c('phenopanel', 'rdata')
+    from = c('phenopanel', 'rdata'),
+    check_fcs = TRUE
 ) {
-  assertString(project_name)
+  assertString(project_name, null.ok = TRUE)
   assertDirectory(project_dir)
+  assertFlag(check_fcs)
   from <- match.arg(from)
+  project_dir <- normalizePath(project_dir, winslash = "/")
+  where <- fb_locate(project_dir, project_name)
   # Empty init
   my_fb <- flowBunch()
   # Set storage params
-  my_fb@storage$basen <- project_name
-  my_fb@storage$dirn <- project_dir
-  # Pheno/Panel
+  my_fb@storage$basen <- where$name
+  my_fb@storage$dirn <- where$dir
   if (from == 'phenopanel') {
     # Default FCS location if relative paths in pheno
     my_fb@input$dirn <- fb_file_path(my_fb)
-    # TODO: improve strategy for default locations
     # TODO: check FCS exist or guess new location
     # Read from combined file and update
     my_fb <- fb_read_meta(my_fb)
     my_fb <- fb_tr_update_from_panel(my_fb)
-  } else if (from == 'rdata') {
-    rdata <- fb_file_name(my_fb, "%s-fcsBunch.RData")
-    if (!file.exists(rdata)) {
-      stop("No fcsBunch at ", dirname(rdata))
-    }
-    # Return fcsBunch
-    tmp_env <- new.env()
-    load(rdata, envir = tmp_env)
-    get("fb", tmp_env)
+  } else {
+    my_fb <- fb_read_snapshot(my_fb)
+  }
+  if (check_fcs && nrow(my_fb@pheno) > 0) {
+    not_found <- is.na(fb_resolve_fcs(my_fb))
+    if (any(not_found))
+      warning(
+        sum(not_found), " of ", length(not_found), " FCS file(s) not found, ",
+        "e.g. ", paste(utils::head(my_fb@pheno$file_name[not_found], 3),
+                       collapse = ", "), call. = FALSE)
   }
   my_fb
 }
@@ -213,66 +398,138 @@ fb_reload <- function(
   fb
 }
 
-#' Copy a flowbunch to another flowbunch
+#' @title fb_copy
 #'
-#' @param from flowbunch path
-#' @param to flowbunch path
-#' @param copy_fcs logicel
-#' @param overwrite logical
-#' @details
-#' the strategy to locate files is from fb_load_cells
+#' @description Copy a flowBunch to another folder. The FCS files stay where
+#'   they are by default, and the file names of the copy become relative to its
+#'   folder. With \code{copy_fcs}, the FCS files are copied too, so that the
+#'   copy is self-contained.
 #'
-#' @importFrom checkmate assertString assert_directory_exists assertLogical
-#' @importFrom fs path_real path_rel
+#' @param from string, folder of the flowBunch to copy.
+#' @param to string, folder of the copy. It is created when needed. It must not
+#'   be the folder of the flowBunch to copy.
+#' @param copy_fcs \code{FALSE} (default) to leave the FCS files where they are,
+#'   \code{TRUE} to copy them into the folder "input_fcs" of the copy, or a
+#'   string, the name of the folder of the copy in which to copy them. The FCS
+#'   files must have different names.
+#' @param overwrite logical, whether to replace a flowBunch of the same name
+#'   already in \code{to} (and the FCS files already in the folder of the
+#'   copies). The xlsx replaced is backed up.
+#'
+#' @details The FCS files are found as in \code{\link{fb_resolve_fcs}}. The file
+#'   names of the copy are relative paths, except for files on another drive
+#'   than the copy, which keep their absolute path.
+#'
+#' @return the paths of the written files, invisibly (see \code{fb_write}).
+#'
+#' @importFrom checkmate assert assertString assertDirectory assertFlag
+#'   checkFlag checkString
+#' @importFrom fs path_real path_rel is_absolute_path
 #' @export
 
-fb_copy <- function(from, to, copy_fcs = FALSE, overwrite = FALSE) {
+fb_copy <- function(
+    from,
+    to,
+    copy_fcs = FALSE,
+    overwrite = FALSE
+) {
   assertString(from)
-  assert_directory_exists(from)
-  assertLogical(overwrite)
+  assertDirectory(from)
   assertString(to)
-  # checkmate::assert_directory_exists(from)
-  from_name <- basename(from)
-  from_dir <- dirname(from)
-  fb <- fb_open(from_name, from_dir)
-  to_name <- basename(to)
-  to_dir <- dirname(to)
-  to_path <- file.path(to_dir, to_name)
-  # manage FCS path
-  # fs::path_common(fs::path_real(c(file.path(from_dir, from_name),
-  # file.path(to_dir, to_name))))
-  #
-  # when reading from panel/pheno, the current strategy is to set the FCS
-  # directory relative to the pheno/panel files absolute location of "to"
-  # destination
-  # TODO: manage overwrite
-  # if (dir.exists(proj_dir) && !overwrite)
-  #   return(invisible())
-  if (!dir.exists(to_path))
-    dir.create(to_path)
-  to_fcs_dir_abs <- fs::path_real(to_path)  # require to_path exists on disk
-  for (i in 1:nrow(fb@pheno)) {
-    file_path <- fb@pheno$file_name[i]
-    # same strategy as fb_load_cells
-    if (!file.exists(file_path)) {
-      file_path <- file.path(fb@input$dirn, fb@pheno$file_name[i])
-      if (!file.exists(file_path)) {
-        file_path <- file.path(fb@input$dirn, basename(fb@pheno$file_name[i]))
-        if (!file.exists(file_path)) {
-          stop("file not found: ", fb@pheno$file_name[i])
-        }
-      }
-    }
-    # compute relative path from real paths
-    fb@pheno$file_name[i] <- fs::path_rel(
-      fs::path_real(file_path),  # absolute file location
-      to_fcs_dir_abs)  # absolute destination location
+  assertFlag(overwrite)
+  copy_dir <- fcs_copy_dir(copy_fcs)
+  fb <- fb_open(project_dir = from, check_fcs = FALSE)
+  name <- fb@storage$basen
+  if (same_folder(from, to))
+    stop("'to' is the folder of the flowBunch to copy: ", from, call. = FALSE)
+  if (!overwrite && dir.exists(to) && fb_has_files(to, name))
+    stop("A flowBunch '", name, "' is already in ", to,
+         ". Use overwrite = TRUE to replace it.", call. = FALSE)
+  # find the FCS files before touching the disk
+  file_paths <- fb_resolve_fcs(fb)
+  if (anyNA(file_paths))
+    stop("file not found: ",
+         paste(utils::head(fb@pheno$file_name[is.na(file_paths)], 5),
+               collapse = ", "), call. = FALSE)
+  if (!is.null(copy_dir) && anyDuplicated(basename(file_paths)))
+    stop("Cannot copy the FCS files into one folder, several are called ",
+         paste(unique(basename(file_paths)[duplicated(basename(file_paths))]),
+               collapse = ", "), call. = FALSE)
+  # destination; removed again if it was created here and the copy fails
+  created <- !dir.exists(to)
+  if (created && !dir.create(to, recursive = TRUE))
+    stop("Cannot create ", to, call. = FALSE)
+  done <- FALSE
+  on.exit(if (created && !done) unlink(to, recursive = TRUE), add = TRUE)
+  to_real <- as.character(fs::path_real(to))
+  if (!is.null(copy_dir)) {
+    fcs_dir <- file.path(to_real, copy_dir)
+    if (!dir.exists(fcs_dir) && !dir.create(fcs_dir, recursive = TRUE))
+      stop("Cannot create ", fcs_dir, call. = FALSE)
+    new_paths <- file.path(fcs_dir, basename(file_paths))
+    copied <- file.copy(file_paths, new_paths, overwrite = overwrite)
+    if (!all(copied))
+      stop("Cannot copy ", sum(!copied), " FCS file(s) to ", fcs_dir, ": ",
+           paste(utils::head(basename(file_paths)[!copied], 5),
+                 collapse = ", "), call. = FALSE)
+    message("Copied ", length(new_paths), " FCS file(s) to ", fcs_dir)
+    file_paths <- new_paths
   }
-  #
-  # change location
-  fb@storage$basen <- to_name
-  fb@storage$dirn <- to_dir
-  fb@input$dirn <- fb_file_path(fb)
-  # assertLogical(write_exprs)
-  fb_write(fb)
+  fb@pheno$file_name <- vapply(
+    file_paths, fcs_rel_path, character(1), start = to_real, USE.NAMES = FALSE
+  )
+  fb@storage$dirn <- to_real
+  fb@input$dirn <- to_real
+  written <- fb_write(fb, overwrite = TRUE)
+  done <- TRUE
+  invisible(written)
+}
+
+
+# The folder (relative to the copy) for the FCS files: NULL for no copy.
+fcs_copy_dir <- function(
+    copy_fcs
+) {
+  assert(checkFlag(copy_fcs), checkString(copy_fcs, min.chars = 1),
+         combine = "or", .var.name = "copy_fcs")
+  if (isFALSE(copy_fcs)) return(NULL)
+  if (isTRUE(copy_fcs)) return("input_fcs")
+  if (fs::is_absolute_path(copy_fcs) ||
+      grepl("(^|[/\\\\])\\.\\.([/\\\\]|$)", copy_fcs))
+    stop("copy_fcs must be a folder name inside the copy, not '", copy_fcs,
+         "'", call. = FALSE)
+  copy_fcs
+}
+
+
+# TRUE when both existing folders are the same one.
+same_folder <- function(
+    a,
+    b
+) {
+  if (!dir.exists(a) || !dir.exists(b)) return(FALSE)
+  a <- as.character(fs::path_real(a))
+  b <- as.character(fs::path_real(b))
+  if (.Platform$OS.type == "windows") {
+    a <- tolower(a)
+    b <- tolower(b)
+  }
+  identical(a, b)
+}
+
+
+# Path of a file relative to a folder, or the path itself when there is no
+# relative path (another drive on Windows).
+fcs_rel_path <- function(
+    path,
+    start
+) {
+  drive <- function(p) {
+    if (grepl("^[A-Za-z]:", p)) toupper(substr(p, 1, 2)) else ""
+  }
+  if (!identical(drive(path), drive(start))) return(path)
+  tryCatch(
+    as.character(fs::path_rel(path, start)),
+    error = function(e) path
+  )
 }

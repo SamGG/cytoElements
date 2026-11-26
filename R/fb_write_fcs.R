@@ -51,13 +51,10 @@ fb_write_fcs <- function(
     if (verbose > 1)
       message(sprintf("writing FCS %3d/%d", i, length(file_nos)))
     # 1. identify and read the initial FCS file
-    file_path <- fb@pheno$file_name[i]
-    if (!file.exists(file_path)) {
-      file_path <- file.path(fb@input$dirn, fb@pheno$file_name[i])
-      if (!file.exists(file_path)) {
-        warning("File not found: ", fb@pheno$file_name[i])
-        next
-      }
+    file_path <- fb_resolve_fcs(fb, fb@pheno$file_name[i])
+    if (is.na(file_path)) {
+      warning("File not found: ", fb@pheno$file_name[i])
+      next
     }
     ff <- do.call("read.FCS", c(file_path, fb@options$read_fcs))
     # chn_idx <- get_channel_idx(fcs_colnames, ff)

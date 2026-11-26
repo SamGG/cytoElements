@@ -60,16 +60,9 @@ fb_load_cells <- function(
   for (i in match(file_nos, fb@pheno$file_no)) {
     # 1. read file
     if (verbose) message(sprintf("reading FCS %3d/%d", i, length(file_nos)))
-    file_path <- fb@pheno$file_name[i]
-    if (!file.exists(file_path)) {
-      file_path <- file.path(fb@input$dirn, fb@pheno$file_name[i])
-      if (!file.exists(file_path)) {
-        file_path <- file.path(fb@input$dirn, basename(fb@pheno$file_name[i]))
-        if (!file.exists(file_path)) {
-          stop("file not found: ", fb@pheno$file_name[i])
-        }
-      }
-    }
+    file_path <- fb_resolve_fcs(fb, fb@pheno$file_name[i])
+    if (is.na(file_path))
+      stop("file not found: ", fb@pheno$file_name[i])
     # ff <- do.call("read.FCS", c(file_path, fb@options$read_fcs))
     ff <- do.call("read.FCS", c(file_path, fb@options$read_fcs))
     chn_idx <- get_channel_idx(fcs_colnames, ff)
@@ -224,8 +217,15 @@ fb_load_cells_parallel <- function(
   file_seeds <- sample.int(2^15, length(fb@pheno$file_no))[file_indices]
 
   # Extract parameters needed by worker nodes to avoid transmitting whole 'fb' object
-  input_dir    <- fb@input$dirn
   file_names   <- fb@pheno$file_name[file_indices]
+  file_paths   <- fb_resolve_fcs(fb, file_names)
+  if (anyNA(file_paths)) {
+    warning(
+      sum(is.na(file_paths)), " FCS file(s) not found, skipped: ",
+      paste(utils::head(file_names[is.na(file_paths)], 5), collapse = ", "),
+      call. = FALSE
+    )
+  }
   read_options <- fb@options$read_fcs
   do_comp      <- isTRUE(fb@options$do_compensate)
 
@@ -238,8 +238,8 @@ fb_load_cells_parallel <- function(
       .process_single_fcs_file(
         f_no           = file_nos[idx],
         f_name         = file_names[idx],
+        f_path         = file_paths[idx],
         f_seed         = file_seeds[idx],
-        input_dir      = input_dir,
         fcs_colnames   = fcs_colnames,
         sampling       = sampling,
         n_cells        = n_cells,
@@ -304,26 +304,19 @@ fb_load_cells_parallel <- function(
 .process_single_fcs_file <- function(
     f_no,
     f_name,
+    f_path,
     f_seed,
-    input_dir,
     fcs_colnames,
     sampling,
     n_cells,
     read_options,
     do_compensate
 ) {
-  # 1. Resolve file path
-  file_path <- f_name
-  if (!file.exists(file_path)) {
-    file_path <- file.path(input_dir, f_name)
-    if (!file.exists(file_path)) {
-      file_path <- file.path(input_dir, basename(f_name))
-      if (!file.exists(file_path)) return(NULL)
-    }
-  }
+  # 1. The path was resolved by fb_resolve_fcs(); NA means the file is missing
+  if (is.na(f_path)) return(NULL)
 
   # 2. Read FCS flowFrame
-  ff <- do.call(flowCore::read.FCS, c(file_path, read_options))
+  ff <- do.call(flowCore::read.FCS, c(f_path, read_options))
 
   chn_idx <- get_channel_idx(fcs_colnames, ff)
   if (any(is.na(chn_idx))) {

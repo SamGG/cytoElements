@@ -299,10 +299,8 @@ fb_info <- function(
   }
   if (is.null(fb@storage)) info <- c(info,"No storage information.\n") else {
     info <- c(info,
-      sprintf("Storage basename: %s", fb@storage$basen),
-      sprintf("Storage dirname: %s", fb@storage$dirn),
-      sprintf("Storage full path: %s",
-              file.path(fb@storage$dirn, fb@storage$basen))
+      sprintf("Storage name: %s", fb@storage$basen),
+      sprintf("Storage folder: %s", fb@storage$dirn)
     )
   }
   info
