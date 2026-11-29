@@ -4,7 +4,7 @@ design_pheno <- function(
     batch = c("b1", "b1", "b1", "b1", "b2", "b2", "b2", "b2"),
     condition = rep(c("ctrl", "ctrl", "treated", "treated"), 2),
     file_is_ref = c("1", NA, NA, NA, "1", NA, NA, NA),
-    batch_is_ref = c("1", "1", "1", "1", NA, NA, NA, NA),
+    batch_is_ref = c("1", NA, NA, NA, NA, NA, NA, NA),
     TOT = rep(1000L, 8)
 ) {
   data.frame(
@@ -70,16 +70,22 @@ test_that("reference files and batches", {
   expect_true(fb_design_check(p, require_ref_file = TRUE)$ok)
   p$file_is_ref[6] <- "no"
   expect_true(fb_design_check(p, require_ref_file = TRUE)$ok)
-  # a batch whose files disagree
-  q <- design_pheno(batch_is_ref = c("1", NA, "1", "1", NA, NA, NA, NA))
-  expect_equal(checks(fb_design_check(q)), "reference batch")
+  # the reference batch must be flagged on a reference file
+  q <- design_pheno(batch_is_ref = c(NA, "1", NA, NA, NA, NA, NA, NA))
+  res <- fb_design_check(q, require_ref_batch = TRUE)
+  expect_equal(checks(res), "reference batch")
+  expect_match(res$issues$message, "f2.fcs")
+  # nothing is checked about the reference batch when it is not required
+  expect_equal(nrow(fb_design_check(q)$issues), 0)
+  # flagged on a reference file: the other files of the batch are not concerned
+  expect_true(fb_design_check(design_pheno(), require_ref_batch = TRUE)$ok)
   # none, or two reference batches
   none <- design_pheno(batch_is_ref = rep(NA, 8))
-  expect_true(fb_design_check(none)$ok)
+  expect_equal(nrow(fb_design_check(none)$issues), 0)
   expect_equal(checks(fb_design_check(none, require_ref_batch = TRUE)),
                "reference batch")
-  two <- design_pheno(batch_is_ref = rep("1", 8))
-  expect_equal(warns(fb_design_check(two)), "reference batch")
+  two <- design_pheno(batch_is_ref = c("1", NA, NA, NA, "1", NA, NA, NA))
+  expect_equal(nrow(fb_design_check(two)$issues), 0)
   expect_equal(checks(fb_design_check(two, require_ref_batch = TRUE)),
                "reference batch")
 })

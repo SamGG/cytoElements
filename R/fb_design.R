@@ -153,7 +153,8 @@ fb_first <- function(
 #' @param require_ref_file Logical. Every batch must hold at least one
 #'   reference file.
 #' @param require_ref_batch Logical. One batch must be marked as the reference
-#'   batch (and all the files of a batch must agree).
+#'   batch. The batch is flagged in `batch_ref_col` on a row where `file_ref_col`
+#'   is flagged too (flagging a file that is not a reference file is an error).
 #' @param min_files Integer. Warn about the batches and conditions that hold
 #'   fewer files.
 #' @param count_ratio Numeric. Warn when the mean number of cells of the
@@ -257,22 +258,22 @@ fb_design_check <- function(
   } else {
     fb_is_marked(batch_ref_raw)
   }
-  if (!is.null(batch_ref_raw)) {
-    mixed <- batches[vapply(batches, function(b) {
-      v <- batch_ref[which(batch == b)]
-      any(v) && !all(v)
-    }, logical(1))]
-    if (length(mixed))
+  # only checked when required: a column left as it is must not make errors
+  if (require_ref_batch && !is.null(batch_ref_raw)) {
+    # the reference batch is flagged on a reference file of that batch
+    misplaced <- batch_ref & !file_ref
+    if (any(misplaced))
       add("error", "reference batch", paste0(
-        "The files of a batch disagree on the reference batch: ",
-        fb_first(mixed)))
+        "The reference batch is flagged on ", sum(misplaced),
+        " file(s) that are not flagged as reference files: ",
+        fb_first(files[misplaced])))
     ref_batches <- batches[vapply(
       batches, function(b) any(batch_ref[which(batch == b)]), logical(1)
     )]
-    if (require_ref_batch && length(ref_batches) == 0)
+    if (length(ref_batches) == 0)
       add("error", "reference batch", "No batch is marked as the reference.")
     if (length(ref_batches) > 1)
-      add(if (require_ref_batch) "error" else "warning", "reference batch",
+      add("error", "reference batch",
           paste0("Several reference batches: ", fb_first(ref_batches)))
   }
 
