@@ -7,11 +7,22 @@
 #' @param file_ids integers, file descriptors from file_no column in pheno
 #'   table.
 #' @param fcs_colnames .
-#' @param sampling string, method to sample events from the FCS files.
+#' @param sampling string, method to sample events from the FCS files: "ceil"
+#'   (at most n_cells events per file), "none" (all the events), or "counts"
+#'   (exactly the number of events given for each file in the pheno column
+#'   counts_col, for instance made by fb_alloc_files; a file with 0 is not
+#'   read, and a missing channel or file, or a count above the events of the
+#'   file, is an error).
 #' @param n_cells integer, number of events to retrieve in each FCS, which
 #'   depends on the sampling method.
-#' @param seed integer, random seed.
+#' @param seed integer, random seed. The events drawn for a file depend on the
+#'   seed and the file_no only, and are the same in fb_load_cells_parallel.
 #' @param verbose integer, verbosity level.
+#' @param counts_col string, column of pheno holding the number of cells to
+#'   draw in each file (sampling = "counts").
+#'
+#' @details The column cell_no of the result is the row of each event in its
+#'   FCS file, whatever the sampling.
 #'
 #' @importFrom flowCore read.FCS write.FCS
 #' @importClassesFrom flowCore flowFrame
@@ -22,16 +33,19 @@ fb_load_cells <- function(
     fb,
     file_ids,
     fcs_colnames,
-    sampling = c("ceil", "none"),
+    sampling = c("ceil", "none", "counts"),
     n_cells = 10000,
     seed,
-    verbose = 1
+    verbose = 1,
+    counts_col = NULL
 ) {
   assertClass(fb, "flowBunch")
   assertIntegerish(n_cells, null.ok = TRUE, len = 1, lower = 500)
   assertIntegerish(verbose)
   # check arguments
   sampling <- match.arg(sampling)
+  if (sampling == "counts" && is.null(counts_col))
+    stop("sampling = \"counts\" needs counts_col.", call. = FALSE)
 
   if (verbose) message("Loading Bunch")
   # set defaults
@@ -52,13 +66,16 @@ fb_load_cells <- function(
       stop("File ids ", file_ids[is.na(matched)], "not found!")
     file_nos <- file_ids
   }
-  # a random seed for each file
-  set.seed(seed)
-  # (one per file_no: a file keeps its seed when the rows of pheno are sorted)
-  seeds <-sample.int(2^15, max(fb@pheno$file_no))
+  # a random seed for each file (one per file_no: a file keeps its seed when
+  # the rows of pheno are sorted); the session random numbers are not touched
+  seeds <- .file_seeds(seed, max(fb@pheno$file_no))
+  # the number of cells planned for each row of pheno
+  counts <- if (sampling == "counts") .counts_from_pheno(fb, counts_col)
   # import data
   dta = NULL
   for (i in match(file_nos, fb@pheno$file_no)) {
+    # a file planned with no cell is not even read
+    if (sampling == "counts" && counts[i] == 0) next
     # 1. read file
     if (verbose) message(sprintf("reading FCS %3d/%d", i, length(file_nos)))
     file_path <- fb_resolve_fcs(fb, fb@pheno$file_name[i])
@@ -68,19 +85,21 @@ fb_load_cells <- function(
     ff <- do.call("read.FCS", c(file_path, fb@options$read_fcs))
     chn_idx <- get_channel_idx(fcs_colnames, ff)
     if (any(is.na(chn_idx))) {
-      warning(sprintf(
-        "skipping file %s as some channels are not found: %s",
+      msg <- sprintf(
+        "file %s: some channels are not found: %s",
         basename(fb@pheno$file_name[i]),
-        paste0(fcs_colnames[is.na(chn_idx)], collapse = ",")))
+        paste0(fcs_colnames[is.na(chn_idx)], collapse = ","))
+      # planned cells must not be lost silently
+      if (sampling == "counts") stop(msg, call. = FALSE)
+      warning("skipping ", msg)
       next
     }
-    # 2. downsample
-    if (sampling == "ceil" && nrow(ff) > n_cells) {
-      set.seed(seeds[fb@pheno$file_no[i]])
-      cell_idx <- sample.int(nrow(ff), n_cells)
-      cell_idx <- sort(cell_idx)  # sort to keep acquisition order
-      ff <- ff[cell_idx,]
-    }
+    # 2. downsample; cell_no is the row of the event in the FCS file
+    cell_idx <- if (sampling == "none") seq_len(nrow(ff)) else .draw_events(
+      nrow(ff), if (sampling == "counts") counts[i] else n_cells,
+      seeds[fb@pheno$file_no[i]], strict = sampling == "counts",
+      what = basename(fb@pheno$file_name[i]))
+    if (length(cell_idx) < nrow(ff)) ff <- ff[cell_idx, ]
     # 3. compensate
     if (isTRUE(fb@options$do_compensate)) {
       spillover <- ff_get_compensation(ff)
@@ -92,10 +111,11 @@ fb_load_cells <- function(
     xprs <- cbind.data.frame(
       exprs(ff)[, chn_idx],
       file_no = fb@pheno$file_no[i],
-      cell_no = seq(nrow(ff)))
+      cell_no = cell_idx)
     # 5. append data
     dta = rbind(dta, xprs)
   }
+  if (is.null(dta)) stop("No cells were loaded.", call. = FALSE)
   colnames(dta)[seq_along(fcs_colnames)] <- fcs_colnames
   #dta$file = factor(dta$file, labels = basename(files))
   # 6. transform
@@ -166,7 +186,10 @@ ff_get_compensation <- function(ff) {
 #' @param fb A flowBunch object.
 #' @param file_ids Integers, file descriptors corresponding to file_no in pheno table.
 #' @param fcs_colnames Character vector of target FCS channel names to load.
-#' @param sampling String, method to sample events from FCS files ("ceil" or "none").
+#' @param sampling String, method to sample events from FCS files ("ceil",
+#'   "none" or "counts", see \code{\link{fb_load_cells}}).
+#' @param counts_col String, column of pheno holding the number of cells to draw
+#'   in each file (sampling = "counts").
 #' @param n_cells Integer, target number of events per FCS file for downsampling.
 #' @param seed Integer, master random seed for reproducible sampling across workers.
 #' @param BPPARAM A \code{BiocParallelParam} instance defining the parallel back-end
@@ -181,16 +204,19 @@ fb_load_cells_parallel <- function(
     fb,
     file_ids,
     fcs_colnames,
-    sampling = c("ceil", "none"),
+    sampling = c("ceil", "none", "counts"),
     n_cells = 10000,
     seed,
     BPPARAM = BiocParallel::bpparam(),
-    verbose = 1
+    verbose = 1,
+    counts_col = NULL
 ) {
   assertClass(fb, "flowBunch")
   assertIntegerish(n_cells, null.ok = TRUE, len = 1, lower = 500)
   assertIntegerish(verbose)
   sampling <- match.arg(sampling)
+  if (sampling == "counts" && is.null(counts_col))
+    stop("sampling = \"counts\" needs counts_col.", call. = FALSE)
 
   if (verbose) message("Loading Bunch in parallel using ", BiocParallel::bpworkers(BPPARAM), " workers.")
 
@@ -213,15 +239,27 @@ fb_load_cells_parallel <- function(
   }
 
   # Generate deterministic, worker-independent random seeds per file
-  set.seed(seed)
+  # (one per file_no: a file keeps its seed when the rows of pheno are sorted;
+  # the same seeds and draws as the serial loader)
   file_indices <- match(file_nos, fb@pheno$file_no)
-  # (one per file_no: a file keeps its seed when the rows of pheno are sorted)
-  file_seeds <-sample.int(2^15, max(fb@pheno$file_no))[file_nos]
+  file_seeds <- .file_seeds(seed, max(fb@pheno$file_no))[file_nos]
+  # the number of cells to draw in each file
+  file_n <- if (sampling == "counts") {
+    .counts_from_pheno(fb, counts_col)[file_indices]
+  } else {
+    rep(n_cells, length(file_indices))
+  }
 
   # Extract parameters needed by worker nodes to avoid transmitting whole 'fb' object
   file_names   <- fb@pheno$file_name[file_indices]
   file_paths   <- fb_resolve_fcs(fb, file_names)
-  if (anyNA(file_paths)) {
+  if (sampling == "counts" && anyNA(file_paths[file_n > 0])) {
+    stop("FCS file(s) not found: ",
+         paste(utils::head(file_names[is.na(file_paths) & file_n > 0], 5),
+               collapse = ", "), call. = FALSE)
+  }
+  # (with a plan, a missing file that is planned is an error, see above)
+  if (sampling != "counts" && anyNA(file_paths)) {
     warning(
       sum(is.na(file_paths)), " FCS file(s) not found, skipped: ",
       paste(utils::head(file_names[is.na(file_paths)], 5), collapse = ", "),
@@ -244,7 +282,7 @@ fb_load_cells_parallel <- function(
         f_seed         = file_seeds[idx],
         fcs_colnames   = fcs_colnames,
         sampling       = sampling,
-        n_cells        = n_cells,
+        n_cells        = file_n[idx],
         read_options   = read_options,
         do_compensate  = do_comp
       )
@@ -314,6 +352,9 @@ fb_load_cells_parallel <- function(
     read_options,
     do_compensate
 ) {
+  # a file planned with no cell is not even read
+  if (identical(sampling, "counts") && n_cells == 0) return(NULL)
+
   # 1. The path was resolved by fb_resolve_fcs(); NA means the file is missing
   if (is.na(f_path)) return(NULL)
 
@@ -322,20 +363,23 @@ fb_load_cells_parallel <- function(
 
   chn_idx <- get_channel_idx(fcs_colnames, ff)
   if (any(is.na(chn_idx))) {
-    warning(sprintf(
-      "Skipping file %s as some channels were not found: %s",
+    msg <- sprintf(
+      "file %s: some channels were not found: %s",
       basename(f_name),
       paste0(fcs_colnames[is.na(chn_idx)], collapse = ",")
-    ))
+    )
+    # planned cells must not be lost silently
+    if (identical(sampling, "counts")) stop(msg, call. = FALSE)
+    warning("Skipping ", msg)
     return(NULL)
   }
 
-  # 3. Downsample before heavy compensation operations
-  if (identical(sampling, "ceil") && nrow(ff) > n_cells) {
-    set.seed(f_seed)
-    cell_idx <- sort(sample.int(nrow(ff), n_cells))
-    ff <- ff[cell_idx, ]
-  }
+  # 3. Downsample before heavy compensation operations. cell_no is the row of
+  # the event in the FCS file.
+  cell_idx <- if (identical(sampling, "none")) seq_len(nrow(ff)) else
+    .draw_events(nrow(ff), n_cells, f_seed,
+                 strict = identical(sampling, "counts"), what = basename(f_name))
+  if (length(cell_idx) < nrow(ff)) ff <- ff[cell_idx, ]
 
   # 4. Compensate using S4 accessor keyword evaluation
   if (do_compensate) {
@@ -349,7 +393,7 @@ fb_load_cells_parallel <- function(
   mat <- flowCore::exprs(ff)[, chn_idx, drop = FALSE]
 
   # Append metadata columns directly as a numeric matrix
-  meta_cols <- cbind(file_no = f_no, cell_no = seq_len(nrow(mat)))
+  meta_cols <- cbind(file_no = f_no, cell_no = cell_idx)
   res_mat <- cbind(mat, meta_cols)
 
   return(res_mat)

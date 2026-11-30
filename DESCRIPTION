@@ -36,11 +36,11 @@ Imports:
     fs,
     ggridges,
     readxl,
+    withr,
     writexl
-Suggests: 
+Suggests:
     knitr,
     rmarkdown,
     testthat (>= 3.0.0),
-    withr,
     ggcyto
 VignetteBuilder: knitr
