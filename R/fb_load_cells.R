@@ -54,7 +54,8 @@ fb_load_cells <- function(
   }
   # a random seed for each file
   set.seed(seed)
-  seeds <- sample.int(2^15, length(fb@pheno$file_no))
+  # (one per file_no: a file keeps its seed when the rows of pheno are sorted)
+  seeds <-sample.int(2^15, max(fb@pheno$file_no))
   # import data
   dta = NULL
   for (i in match(file_nos, fb@pheno$file_no)) {
@@ -75,7 +76,7 @@ fb_load_cells <- function(
     }
     # 2. downsample
     if (sampling == "ceil" && nrow(ff) > n_cells) {
-      set.seed(seeds[i])
+      set.seed(seeds[fb@pheno$file_no[i]])
       cell_idx <- sample.int(nrow(ff), n_cells)
       cell_idx <- sort(cell_idx)  # sort to keep acquisition order
       ff <- ff[cell_idx,]
@@ -115,7 +116,7 @@ fb_load_cells <- function(
   # update history
   fb@histo <- c(fb@histo, list(
     "read_fcs",
-    fb@pheno$sample_id[file_nos],
+    fb@pheno$sample_id[match(file_nos, fb@pheno$file_no)],
     sampling,
     n_cells,
     seeds,
@@ -214,7 +215,8 @@ fb_load_cells_parallel <- function(
   # Generate deterministic, worker-independent random seeds per file
   set.seed(seed)
   file_indices <- match(file_nos, fb@pheno$file_no)
-  file_seeds <- sample.int(2^15, length(fb@pheno$file_no))[file_indices]
+  # (one per file_no: a file keeps its seed when the rows of pheno are sorted)
+  file_seeds <-sample.int(2^15, max(fb@pheno$file_no))[file_nos]
 
   # Extract parameters needed by worker nodes to avoid transmitting whole 'fb' object
   file_names   <- fb@pheno$file_name[file_indices]
@@ -289,7 +291,7 @@ fb_load_cells_parallel <- function(
   # Update execution history
   fb@histo <- c(fb@histo, list(
     "read_fcs_parallel",
-    fb@pheno$sample_id[file_nos],
+    fb@pheno$sample_id[file_indices],
     sampling,
     n_cells,
     file_seeds,
