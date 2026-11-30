@@ -3,8 +3,8 @@
 
 # two FCS files of 2000 events; the CD3 value is the row of the event
 # (+ 10000 for the second file)
-make_event_files <- function(dir) {
-  paths <- file.path(dir, c("a.fcs", "b.fcs"))
+make_event_files <- function(dir, names = c("a.fcs", "b.fcs")) {
+  paths <- file.path(dir, names)
   for (k in seq_along(paths)) {
     m <- cbind(`FSC-A` = runif(2000), CD3 = seq_len(2000) + 10000 * (k - 1))
     flowCore::write.FCS(flowCore::flowFrame(m), paths[k])

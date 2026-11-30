@@ -396,13 +396,13 @@ fb_order_by <- function(
 #'   FCS file of the flowBunch. Once the column exists the numbers are final:
 #'   the rows can be sorted, the numbers travel with them.
 #'
-#'   Without a file_no column, the numbers are the current row order (and a
-#'   line is added to the history). With one, it is checked: whole numbers
-#'   >= 1, no duplicate, otherwise an error. A row without number (NA, for
-#'   instance a file added by hand) gets the next free number.
+#' Without a file_no column, the numbers are the current row order (and a
+#' line is added to the history). With one, it is checked: whole numbers
+#' >= 1, no duplicate, otherwise an error. A row without number (NA, for
+#' instance a file added by hand) gets the next free number.
 #'
-#'   The function does not write anything to disk: the caller must save the
-#'   flowBunch for the numbers to last.
+#' The function does not write anything to disk: the caller must save the
+#' flowBunch for the numbers to last.
 #'
 #' @param fb a flowBunch.
 #' @param verbose integer, verbosity level.
