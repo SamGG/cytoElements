@@ -393,10 +393,21 @@ fb_order_by <- function(
 #' @title fb_freeze_file_no
 #'
 #' @description Set the file_no column that assign a unique file number to each
-#'   FCS file of the flowBunch.
+#'   FCS file of the flowBunch. Once the column exists the numbers are final:
+#'   the rows can be sorted, the numbers travel with them.
+#'
+#'   Without a file_no column, the numbers are the current row order (and a
+#'   line is added to the history). With one, it is checked: whole numbers
+#'   >= 1, no duplicate, otherwise an error. A row without number (NA, for
+#'   instance a file added by hand) gets the next free number.
+#'
+#'   The function does not write anything to disk: the caller must save the
+#'   flowBunch for the numbers to last.
 #'
 #' @param fb a flowBunch.
 #' @param verbose integer, verbosity level.
+#'
+#' @return the flowBunch, with an integer file_no column in pheno.
 #'
 #' @importFrom checkmate assertClass assertIntegerish
 #' @export
@@ -411,7 +422,32 @@ fb_freeze_file_no <- function(
   if (!"file_no" %in% colnames(fb@pheno)) {
     if (verbose > 1)
       message("Create a file_no in pheno.")
-    fb@pheno$file_no <- 1:nrow(fb@pheno)
+    fb@pheno$file_no <- seq_len(nrow(fb@pheno))
+    fb@histo <- c(fb@histo, list("freeze_file_no", nrow(fb@pheno)))
+    return(fb)
   }
+  # Else check it
+  no <- fb@pheno$file_no
+  if (!is.numeric(no) && !all(is.na(no)))
+    stop("file_no in pheno must hold whole numbers, found text.", call. = FALSE)
+  no <- as.numeric(no)
+  known <- no[!is.na(no)]
+  if (any(known != round(known)) || any(known < 1))
+    stop("file_no in pheno must hold whole numbers >= 1.", call. = FALSE)
+  dup <- unique(known[duplicated(known)])
+  if (length(dup))
+    stop("file_no in pheno holds duplicates: ",
+         paste(utils::head(dup, 5), collapse = ", "), call. = FALSE)
+  # A new file gets the next free number
+  missing_no <- is.na(no)
+  if (any(missing_no)) {
+    start <- if (length(known)) max(known) else 0
+    no[missing_no] <- start + seq_len(sum(missing_no))
+    if (verbose)
+      message(sprintf("file_no: %d file(s) without number, numbered %d to %d.",
+                      sum(missing_no), start + 1, start + sum(missing_no)))
+    fb@histo <- c(fb@histo, list("freeze_file_no", sum(missing_no)))
+  }
+  fb@pheno$file_no <- as.integer(no)
   fb
 }
