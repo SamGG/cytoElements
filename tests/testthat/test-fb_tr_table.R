@@ -118,3 +118,131 @@ test_that("cofactors are suggested for the loaded cells of a flowBunch", {
   expect_named(fb_tr_suggest_cofactors(fb, "CD3"), "CD3")
   expect_error(fb_tr_suggest_cofactors(fb, "CD9"), "not in the loaded cells", ignore.case = TRUE)
 })
+
+
+# ---- the offset of asinh, and the display limits
+
+test_that("asinh has an offset: (x - offset) / cofactor, and it goes back", {
+  x <- c(-300, 0, 150, 5000)
+  expect_equal(tr_apply(x, "asinh", 100, offset = 150), asinh((x - 150) / 100))
+  y <- tr_apply(x, "asinh", 100, offset = 150)
+  expect_equal(tr_apply(y, "asinh", 100, reverse = TRUE, offset = 150), x)
+  expect_equal(tr_apply(x, "asinh", 100), asinh(x / 100))               # default: no offset
+  expect_equal(tr_apply(x, "asinh", 100, offset = NA), asinh(x / 100))  # NA is the default
+  expect_error(tr_apply(x, "asinh", 100, offset = Inf), "finite")
+  expect_error(tr_apply(x, "asinh", 100, shift = 1), "unknown parameter.*shift")
+  expect_equal(tr_apply(x, "none"), x)
+})
+
+test_that("the table has an offset column: 0 when not set, NA for none", {
+  tab <- fb_tr_get_table(fb_with_tr())
+  expect_equal(tab$offset, c(0, 0))
+  none <- fb_tr_get_table(fb_panel())
+  expect_true(all(is.na(none$offset)))
+  expect_false(any(c("x_min", "c_max") %in% colnames(tab)))
+  expect_named(fb_tr_get_table(fb_with_tr(), limits = TRUE),
+               c("channel", "antigen", "method", "params", "offset",
+                 "x_min", "x_max", "c_min", "c_max"))
+})
+
+test_that("an offset is set with the table, and the functions use it", {
+  fb <- fb_with_tr()
+  out <- fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh", params = 100,
+                                        offset = 150))
+  expect_equal(fb_tr_get_table(out)$offset, c(150, 0))
+  expect_equal(out@options$transforms[["CD3"]](350), asinh(2))
+  expect_equal(out@options$revtransforms[["CD3"]](asinh(2)), 350)
+  expect_equal(out@options$transforms[["CD4"]](10), asinh(2))             # untouched
+  expect_equal(out@panel$transf_offset[2:3], c(150, NA))     # NA: not set, so the default 0
+  expect_match(out@histo[[length(out@histo)]], "CD3 asinh 100 offset 150")
+})
+
+test_that("a table without an offset column keeps the offset; with NA it is 0", {
+  fb <- fb_tr_set_table(fb_with_tr(), data.frame(channel = "CD3", method = "asinh",
+                                                 params = 100, offset = 150))
+  kept <- fb_tr_set_table(fb, data.frame(channel = c("CD3", "CD4"), method = "asinh",
+                                         params = c(80, 5)))
+  expect_equal(fb_tr_get_table(kept)$offset, c(150, 0))
+  expect_equal(fb_tr_get_table(kept)$params, c(80, 5))
+  expect_equal(kept@options$transforms[["CD3"]](230), asinh(1))
+  reset <- fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh",
+                                          params = 100, offset = NA))
+  expect_equal(fb_tr_get_table(reset)$offset[1], 0)
+  # none drops the offset, and coming back to asinh starts from 0
+  none <- fb_tr_set_table(fb, data.frame(channel = "CD3", method = "none", params = NA))
+  expect_true(is.na(fb_tr_get_table(none)$offset[1]))
+  back <- fb_tr_set_table(none, data.frame(channel = "CD3", method = "asinh", params = 100))
+  expect_equal(fb_tr_get_table(back)$offset[1], 0)
+})
+
+test_that("a wrong offset changes nothing and names the channel", {
+  fb <- fb_with_tr()
+  expect_error(
+    fb_tr_set_table(fb, data.frame(channel = c("CD3", "CD4"), method = "asinh",
+                                   params = 100, offset = c(1, Inf))),
+    "CD4: .*finite")
+  expect_false("transf_offset" %in% colnames(fb@panel))
+})
+
+test_that("the display limits are set when the columns are given, and kept otherwise", {
+  fb <- fb_with_tr()
+  out <- fb_tr_set_table(fb, data.frame(
+    channel = c("CD3", "CD4"), method = "asinh", params = 5,
+    x_min = c(-1, NA), x_max = c(6, 7), c_min = 0, c_max = 5))
+  tab <- fb_tr_get_table(out, limits = TRUE)
+  expect_equal(tab$x_min, c(-1, NA))
+  expect_equal(tab$x_max, c(6, 7))
+  expect_equal(tab$c_max, c(5, 5))
+  # a later table without limits leaves them alone
+  again <- fb_tr_set_table(out, data.frame(channel = "CD3", method = "asinh", params = 9))
+  expect_equal(fb_tr_get_table(again, limits = TRUE)$x_max, c(6, 7))
+  # a given column replaces them, NA is no limit
+  clear <- fb_tr_set_table(out, data.frame(channel = "CD3", method = "asinh", params = 9,
+                                           x_max = NA))
+  expect_equal(fb_tr_get_table(clear, limits = TRUE)$x_max, c(NA, 7))
+  expect_match(out@histo[[length(out@histo)]], "limits: x_min, x_max, c_min, c_max")
+})
+
+test_that("wrong limits are refused", {
+  fb <- fb_with_tr()
+  expect_error(fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh", params = 5,
+                                              x_min = 6, x_max = 1)), "x_min must be below x_max: CD3")
+  expect_error(fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh", params = 5,
+                                              c_min = 3, c_max = 3)), "c_min must be below c_max")
+  expect_error(fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh", params = 5,
+                                              x_min = "low")), "x_min: a limit must be a finite number")
+  # a limit given for one column only is checked against the panel
+  one <- fb_tr_set_table(fb, data.frame(channel = "CD3", method = "asinh", params = 5, x_max = 2))
+  expect_error(fb_tr_set_table(one, data.frame(channel = "CD3", method = "asinh", params = 5,
+                                               x_min = 3)), "x_min must be below x_max")
+  expect_false("x_min" %in% colnames(fb@panel))
+})
+
+test_that("offset and limits survive writing the flowBunch and opening it again", {
+  dir <- new_dir()
+  fb <- fb_for(dir, dir, c("a.fcs", "b.fcs"))
+  fb@panel <- data.frame(fcs_colname = c("CD3", "CD4"), antigen = c("CD3", "CD4"),
+                         stringsAsFactors = FALSE)
+  fb <- suppressMessages(fb_tr_set_params(fb, "asinh", 5))
+  fb <- fb_tr_set_table(fb, data.frame(channel = "CD4", method = "asinh", params = 80,
+                                       offset = 40, x_min = -1, x_max = 6))
+  invisible(fb_write(fb))
+  for (from in c("phenopanel", "rdata")) {
+    back <- suppressWarnings(suppressMessages(
+      fb_open(project_dir = dir, from = from, check_fcs = FALSE)))
+    tab <- fb_tr_get_table(back, limits = TRUE)
+    expect_equal(tab$offset, c(0, 40), info = from)
+    expect_equal(tab$x_max, c(NA, 6), info = from)
+    expect_equal(back@options$transforms[["CD4"]](120), asinh(1), info = from)
+  }
+})
+
+test_that("a panel without the offset column behaves as before", {
+  fb <- fb_with_tr()
+  expect_false("transf_offset" %in% colnames(fb@panel))
+  expect_equal(fb@options$transforms[["CD3"]](10), asinh(2))
+  fb@panel$transf_offset <- c(NA, 100, 0, NA)                      # a panel with the column
+  fb <- suppressMessages(fb_tr_update_from_panel(fb))
+  expect_equal(fb@options$transforms[["CD3"]](110), asinh((110 - 100) / 5))
+  expect_equal(fb@options$transforms[["CD4"]](10), asinh(2))
+})

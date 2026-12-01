@@ -2,13 +2,24 @@
 # changes and gives back. One row per channel: method and parameters.
 #
 # The methods are listed once, in .tr_methods. To add a method (logicle is
-# planned), add an entry: `params` checks and cleans the parameters, `make`
-# returns the direct and reverse functions. Nothing else changes.
+# planned), add an entry:
+#   params  checks and cleans the main parameter (stored in `transf_params`);
+#   extras  the other parameters, named, with their default value (stored in the
+#           panel column `transf_<name>`, for instance `transf_offset`);
+#   make    returns the direct and reverse functions.
+# Nothing else changes.
+#
+# The display limits of a channel (x_min, x_max, c_min, c_max, in transformed
+# units) are not part of the transformation: they are kept in the same panel,
+# in columns of the same names, for the plots and the displays that follow.
 
 .tr_methods <- list(
   none = list(
     params = function(params) NA_real_,
-    make = function(params) list(direct = function(x) x, reverse = function(x) x)
+    extras = list(),
+    make = function(params, extras) {
+      list(direct = function(x) x, reverse = function(x) x)
+    }
   ),
   asinh = list(
     params = function(params) {
@@ -17,15 +28,21 @@
         stop("the cofactor of asinh must be a number above 0", call. = FALSE)
       p
     },
-    make = function(params) {
+    # asinh((x - offset) / cofactor): the offset moves a negative peak to 0
+    extras = list(offset = 0),
+    make = function(params, extras) {
       cofactor <- as.numeric(params)
+      offset <- extras$offset
       list(
-        direct = function(x) asinh(x / cofactor),
-        reverse = function(x) sinh(x) * cofactor
+        direct = function(x) asinh((x - offset) / cofactor),
+        reverse = function(x) sinh(x) * cofactor + offset
       )
     }
   )
 )
+
+# the display limits kept in the panel
+.tr_limit_cols <- c("x_min", "x_max", "c_min", "c_max")
 
 #' @title fb_tr_methods
 #'
@@ -46,6 +63,32 @@ fb_tr_methods <- function() names(.tr_methods)
   .tr_methods[[method]]
 }
 
+# The extra parameters of a method: the default for what is not given (or NA),
+# an error for a name the method does not have or a value that is not a finite
+# number.
+.tr_extras <- function(entry, given = list()) {
+  unknown <- setdiff(names(given), names(entry$extras))
+  if (length(unknown))
+    stop("unknown parameter(s) for this method: ",
+         paste(unknown, collapse = ", "), call. = FALSE)
+  out <- entry$extras
+  for (nm in names(given)) {
+    v <- suppressWarnings(as.numeric(given[[nm]]))
+    if (length(v) != 1 || is.na(v)) next
+    if (!is.finite(v))
+      stop("the ", nm, " must be a finite number", call. = FALSE)
+    out[[nm]] <- v
+  }
+  out
+}
+
+# the value of an extra parameter in the panel, for a row (NA when not set)
+.tr_panel_extra <- function(panel, name, row) {
+  col <- paste0("transf_", name)
+  if (col %in% colnames(panel))
+    suppressWarnings(as.numeric(panel[[col]][row])) else NA_real_
+}
+
 
 #' @title tr_apply
 #'
@@ -54,9 +97,12 @@ fb_tr_methods <- function() names(.tr_methods)
 #'
 #' @param x numeric vector.
 #' @param method string, see \code{\link{fb_tr_methods}}.
-#' @param params the parameters of the method: the cofactor for
+#' @param params the main parameter of the method: the cofactor for
 #'   \code{"asinh"}, ignored for \code{"none"}.
 #' @param reverse logical, apply the reverse transformation.
+#' @param ... the other parameters of the method, named: \code{offset} for
+#'   \code{"asinh"} (default 0), which gives \code{asinh((x - offset) /
+#'   cofactor)}.
 #'
 #' @return a numeric vector of the same length.
 #' @export
@@ -64,10 +110,11 @@ tr_apply <- function(
     x,
     method,
     params = NA,
-    reverse = FALSE
+    reverse = FALSE,
+    ...
 ) {
   entry <- .tr_method(method)
-  funcs <- entry$make(entry$params(params))
+  funcs <- entry$make(entry$params(params), .tr_extras(entry, list(...)))
   if (isTRUE(reverse)) funcs$reverse(x) else funcs$direct(x)
 }
 
@@ -79,18 +126,23 @@ tr_apply <- function(
 #' @param fb a flowBunch.
 #' @param markers_only logical, keep only the channels that are markers (no
 #'   scatter, time...). Otherwise all the channels of the panel.
+#' @param limits logical, add the display limits (\code{x_min}, \code{x_max},
+#'   \code{c_min}, \code{c_max}, in transformed units; \code{NA}: no limit).
 #'
 #' @return a data frame with the columns \code{channel} (FCS column name),
-#'   \code{antigen}, \code{method} (\code{"none"} when no transformation is set)
-#'   and \code{params} (numeric: the cofactor, \code{NA} for \code{"none"}).
+#'   \code{antigen}, \code{method} (\code{"none"} when no transformation is set),
+#'   \code{params} (numeric: the cofactor, \code{NA} for \code{"none"}) and
+#'   \code{offset} (numeric: 0 when not set, \code{NA} for \code{"none"}).
 #' @importFrom checkmate assertClass assertFlag
 #' @export
 fb_tr_get_table <- function(
     fb,
-    markers_only = TRUE
+    markers_only = TRUE,
+    limits = FALSE
 ) {
   assertClass(fb, "flowBunch")
   assertFlag(markers_only)
+  assertFlag(limits)
   panel <- fb@panel
   rows <- if (markers_only) which_is_marker(as.character(panel$antigen)) else
     seq_len(nrow(panel))
@@ -101,12 +153,30 @@ fb_tr_get_table <- function(
       rep(NA_real_, nrow(panel))
   method[is.na(method)] <- "none"
   params[method == "none"] <- NA_real_
-  data.frame(
+  out <- data.frame(
     channel = as.character(panel$fcs_colname)[rows],
     antigen = as.character(panel$antigen)[rows],
     method = method[rows], params = params[rows],
     stringsAsFactors = FALSE
   )
+  # the other parameters: the value of the panel, else the default of the
+  # method, NA for a method that does not have it
+  extra_names <- unique(unlist(lapply(.tr_methods, function(m) names(m$extras))))
+  for (nm in extra_names) {
+    out[[nm]] <- vapply(seq_along(rows), function(k) {
+      defaults <- .tr_methods[[out$method[k]]]$extras
+      if (!nm %in% names(defaults)) return(NA_real_)
+      v <- .tr_panel_extra(panel, nm, rows[k])
+      if (is.na(v)) defaults[[nm]] else v
+    }, 0)
+  }
+  if (limits) {
+    for (col in .tr_limit_cols) {
+      out[[col]] <- if (col %in% colnames(panel))
+        suppressWarnings(as.numeric(panel[[col]]))[rows] else NA_real_
+    }
+  }
+  out
 }
 
 
@@ -119,7 +189,15 @@ fb_tr_get_table <- function(
 #' @param fb a flowBunch.
 #' @param table a data frame with the columns \code{channel}, \code{method}
 #'   and \code{params} (see \code{\link{fb_tr_get_table}}). A cofactor must be a
-#'   number above 0.
+#'   number above 0. Optional columns:
+#'   \itemize{
+#'     \item \code{offset}: the offset of \code{"asinh"}. \code{NA} is 0. When
+#'       the column is not given, the offset the channel has is kept.
+#'     \item \code{x_min}, \code{x_max}, \code{c_min}, \code{c_max}: the display
+#'       limits, in transformed units (\code{NA}: no limit). When a column is
+#'       not given, the limits of the panel are not touched. A minimum must be
+#'       below its maximum.
+#'   }
 #'
 #' @return the flowBunch, with a line added to its history.
 #' @importFrom checkmate assertClass assertDataFrame
@@ -143,31 +221,80 @@ fb_tr_set_table <- function(
   if (length(unknown))
     stop("Not in the panel (FCS column names): ",
          paste(unknown, collapse = ", "), call. = FALSE)
+  rows <- match(channel, fb@panel$fcs_colname)
+
   # check everything before changing anything
   clean <- lapply(seq_along(channel), function(i) {
-    method <- as.character(table$method[i])
-    tryCatch(
-      list(method = method, params = .tr_method(method)$params(table$params[i])),
-      error = function(e)
-        stop(channel[i], ": ", conditionMessage(e), call. = FALSE)
-    )
+    tryCatch({
+      method <- as.character(table$method[i])
+      entry <- .tr_method(method)
+      given <- list()
+      for (nm in names(entry$extras)) {
+        given[[nm]] <- if (nm %in% colnames(table)) table[[nm]][i] else
+          .tr_panel_extra(fb@panel, nm, rows[i])          # keep what it has
+      }
+      list(method = method, params = entry$params(table$params[i]),
+           extras = .tr_extras(entry, given))
+    }, error = function(e) stop(channel[i], ": ", conditionMessage(e), call. = FALSE))
   })
+  limit_cols <- intersect(.tr_limit_cols, colnames(table))
+  limits <- lapply(stats::setNames(limit_cols, limit_cols), function(col) {
+    v <- suppressWarnings(as.numeric(table[[col]]))
+    bad <- is.na(v) & !is.na(table[[col]])
+    if (any(bad) || any(is.infinite(v)))
+      stop(col, ": a limit must be a finite number, or NA for none (",
+           paste(channel[bad | is.infinite(v)], collapse = ", "), ")", call. = FALSE)
+    v
+  })
+  for (pair in list(c("x_min", "x_max"), c("c_min", "c_max"))) {
+    lo <- if (pair[1] %in% limit_cols) limits[[pair[1]]] else
+      suppressWarnings(as.numeric(fb@panel[[pair[1]]]))[rows]
+    hi <- if (pair[2] %in% limit_cols) limits[[pair[2]]] else
+      suppressWarnings(as.numeric(fb@panel[[pair[2]]]))[rows]
+    if (length(lo) == length(rows) && length(hi) == length(rows)) {
+      wrong <- which(!is.na(lo) & !is.na(hi) & lo >= hi)
+      if (length(wrong))
+        stop(pair[1], " must be below ", pair[2], ": ",
+             paste(channel[wrong], collapse = ", "), call. = FALSE)
+    }
+  }
+
+  # write
   if (!all(c("transf_method", "transf_params") %in% colnames(fb@panel))) {
     fb@panel$transf_method <- NA_character_
     fb@panel$transf_params <- NA_real_
   }
   fb@panel$transf_method <- as.character(fb@panel$transf_method)
   fb@panel$transf_params <- suppressWarnings(as.numeric(fb@panel$transf_params))
-  rows <- match(channel, fb@panel$fcs_colname)
   fb@panel$transf_method[rows] <- vapply(clean, `[[`, "", "method")
   fb@panel$transf_params[rows] <- vapply(clean, `[[`, 0, "params")
+  extra_names <- unique(unlist(lapply(.tr_methods, function(m) names(m$extras))))
+  for (nm in extra_names) {
+    col <- paste0("transf_", nm)
+    if (!col %in% colnames(fb@panel)) fb@panel[[col]] <- NA_real_
+    fb@panel[[col]] <- suppressWarnings(as.numeric(fb@panel[[col]]))
+    fb@panel[[col]][rows] <- vapply(clean, function(cl) {
+      if (nm %in% names(cl$extras)) cl$extras[[nm]] else NA_real_
+    }, 0)
+  }
+  for (col in limit_cols) {
+    if (!col %in% colnames(fb@panel)) fb@panel[[col]] <- NA_real_
+    fb@panel[[col]] <- suppressWarnings(as.numeric(fb@panel[[col]]))
+    fb@panel[[col]][rows] <- limits[[col]]
+  }
   fb <- fb_tr_update_from_panel(fb, channel)
+
+  describe <- vapply(clean, function(cl) {
+    text <- cl$method
+    if (!is.na(cl$params)) text <- paste(text, cl$params)
+    off <- cl$extras$offset
+    if (!is.null(off) && off != 0) text <- paste0(text, " offset ", off)
+    text
+  }, "")
   fb@histo[[length(fb@histo) + 1]] <- paste0(
     Sys.time(), " Transformations set for ", length(channel), " channel(s): ",
-    paste0(channel, " ", vapply(clean, `[[`, "", "method"),
-           ifelse(is.na(vapply(clean, `[[`, 0, "params")), "",
-                  paste0(" ", vapply(clean, `[[`, 0, "params"))),
-           collapse = ", ")
+    paste(channel, describe, collapse = ", "),
+    if (length(limit_cols)) paste0("; limits: ", paste(limit_cols, collapse = ", "))
   )
   fb
 }

@@ -215,7 +215,11 @@ fb_tr_update_from_panel <- function(
       next
     }
     # build corresponding functions (see .tr_methods)
-    funcs <- .tr_method(transf_method[i])$make(transf_params[i])
+    entry <- .tr_method(transf_method[i])
+    extras <- list()
+    for (nm in names(entry$extras))
+      extras[[nm]] <- .tr_panel_extra(fb@panel, nm, i)
+    funcs <- entry$make(transf_params[i], .tr_extras(entry, extras))
     transf <- funcs$direct
     revtransf <- funcs$reverse
     # assign functions
