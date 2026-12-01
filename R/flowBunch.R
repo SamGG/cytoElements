@@ -398,7 +398,7 @@ fb_order_by <- function(
 #'
 #' Without a file_no column, the numbers are the current row order (and a
 #' line is added to the history). With one, it is checked: whole numbers
-#' >= 1, no duplicate, otherwise an error. A row without number (NA, for
+#' of at least 1, no duplicate, otherwise an error. A row without number (NA, for
 #' instance a file added by hand) gets the next free number.
 #'
 #' The function does not write anything to disk: the caller must save the
