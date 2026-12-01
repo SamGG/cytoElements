@@ -214,28 +214,10 @@ fb_tr_update_from_panel <- function(
       message(channels[i], "could not be clearly identified.")
       next
     }
-    # build corresponding functions
-    if (transf_method[i] == "asinh") {
-      factory_direct <- function(cofactor) {
-        force(cofactor)
-        function(x) asinh(x/cofactor)
-      }
-      factory_revers <- function(cofactor) {
-        force(cofactor)
-        function(x) sinh(x)*cofactor
-      }
-      cofactor <- as.numeric(transf_params[i])
-      transf <- factory_direct(cofactor)
-      revtransf <- factory_revers(cofactor)
-    } else if (transf_method[i] == "none") {
-      factory_untransformed <- function() {
-        function(x) x
-      }
-      transf <- factory_untransformed()
-      revtransf <- factory_untransformed()
-    } else {
-      stop(transf_method[i], "is not implemented.")
-    }
+    # build corresponding functions (see .tr_methods)
+    funcs <- .tr_method(transf_method[i])$make(transf_params[i])
+    transf <- funcs$direct
+    revtransf <- funcs$reverse
     # assign functions
     channel <- fb@panel$fcs_colname[i]
     fb@options$transforms[[channel]] <- transf
