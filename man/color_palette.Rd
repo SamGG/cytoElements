@@ -4,10 +4,15 @@
 \alias{color_palette}
 \title{Various palettes}
 \usage{
-color_palette(pal = c("robinson30", "belkina"))
+color_palette(
+  pal = c("robinson30", "belkina", "BuYlRd2", "BuYlRd3"),
+  ncol = 32
+)
 }
 \arguments{
 \item{pal}{string specify the palette.}
+
+\item{ncol}{integer number of colors for gradient color map.}
 }
 \description{
 Various palettes

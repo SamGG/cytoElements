@@ -2,37 +2,43 @@
 % Please edit documentation in R/sampling.R
 \name{sample_rate}
 \alias{sample_rate}
-\title{Sample indices according to the given rates per cluster}
+\title{Sample indices according to the given rates per cluster.}
 \usage{
-sample_rate(n, rates, cluster, randomized = TRUE)
+sample_rate(n, rates, cluster, replace = FALSE, post_rand = TRUE)
 }
 \arguments{
-\item{n}{a positive number, the total number of items to return.}
+\item{n}{a positive integer, the total number of items to return. If missing,
+defaults to \code{length(cluster)}.}
 
-\item{rates}{a vector of integers or floats to specify the relative amount of each class to
-return.}
+\item{rates}{a numeric vector of relative weights specifying the proportional
+allocation of each class to return. If length 1, equal allocation is used.}
 
-\item{cluster}{a vector of integers (from 1:k) indicating the cluster to which each point is
-allocated. Factors and characters are also accepted.}
+\item{cluster}{a vector of cluster labels (integers, factors, or characters)
+indicating the cluster to which each point is allocated.}
 
-\item{randomized}{a boolean specifying if the returned indices should randomized. TRUE by
-default.}
+\item{replace}{logical. If \code{TRUE} (default \code{FALSE}), allows resampling points
+from clusters that are smaller than their target size. When \code{TRUE} and a
+cluster is larger than its target, no replacement occurs.}
+
+\item{post_rand}{logical. If \code{TRUE} (default), randomly shuffles the returned
+indices so they are not ordered by cluster. Set to \code{FALSE} to preserve
+cluster ordering.}
 }
 \value{
-A list of two elements of the same length. The first holds the indices of the data
-points. The second holds the cluster of the data points.
+A list with two elements:
+\describe{
+\item{idx}{integer vector of indices into the original data.}
+\item{cluster}{character vector of cluster labels corresponding to \code{idx}.}
+}
 }
 \description{
-Sample indices according to the given rates per cluster.
-}
-\details{
-The function \code{sample_rate} aims to equilibrate the size of various in order to get a better
-picture of the clusters.
+The function \code{sample_rate} aims to balance the size of various clusters
+in order to get a better picture of each cluster group.
 }
 \examples{
 data("iris")
 set.seed(0)
-res <- sample_rate(nrow(iris), c(20,20,40), iris[,5], randomized = FALSE)
+res <- sample_rate(nrow(iris), c(20,20,40), iris[,5], post_rand = FALSE)
 str(res)
 heatmap(as.matrix(iris[res$idx, -5]), Rowv = NA, Colv = NA, scale = "none",
         RowSideColors = c("Red", "Green2", "Blue2")[factor(res$cluster)],
