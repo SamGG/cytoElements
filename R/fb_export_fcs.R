@@ -431,11 +431,18 @@ fb_export_fcs <- function(
     antigen <- ifelse(is.na(a) | !nzchar(a), fcs_colnames, a)
   }
   ff@parameters@data$desc <- c(antigen, setdiff(colnames(mat), fcs_colnames))
-  ff@description[["CYTOELEMENTS_FLOWBUNCH"]] <- as.character(fb@storage$basen)
-  ff@description[["CYTOELEMENTS_SEED"]] <- as.character(seed)
-  ff@description[["CYTOELEMENTS_COMPENSATED"]] <-
+  desc <- ff@description
+  # cytoElements keywords
+  desc[["CYTOELEMENTS_FLOWBUNCH"]] <- as.character(fb@storage$basen)
+  desc[["CYTOELEMENTS_SEED"]] <- as.character(seed)
+  desc[["CYTOELEMENTS_COMPENSATED"]] <-
     if (all(compensation == "applied")) "TRUE" else "FALSE"
-  ff@description[["CYTOELEMENTS_TRANSFORMED"]] <- if (transform) "TRUE" else "FALSE"
-  write.FCS(ff, path)
+  desc[["CYTOELEMENTS_TRANSFORMED"]] <- if (transform) "TRUE" else "FALSE"
+  # Remove flowCore keywords
+  kept <- !grepl("^flowCore_\\$", names(desc))
+  kept <- kept & !grepl("(transformation|FILENAME)", names(desc))
+  ff@description <- desc[kept]
+  # Write
+  write.FCS(ff, path, delimiter = "\f")
   invisible(path)
 }
