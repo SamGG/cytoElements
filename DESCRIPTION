@@ -1,6 +1,6 @@
 Package: cytoElements
 Title: Elements to Build Cytometry Analysis Pipelines
-Version: 0.1.1
+Version: 0.1.2
 Authors@R: 
     c(person(given = "Samuel",
            family = "Granjeaud",
@@ -23,6 +23,7 @@ Imports:
     stats,
     methods,
     flowCore,
+    BiocParallel,
     yaml,
     clue,
     dplyr,
@@ -45,5 +46,8 @@ Suggests:
     knitr,
     rmarkdown,
     testthat (>= 3.0.0),
-    ggcyto
+    ggcyto,
+    circlize,
+    RColorBrewer,
+    RcppHNSW
 VignetteBuilder: knitr
