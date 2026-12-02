@@ -1,0 +1,12 @@
+# Text files: LF in the repository and in the working tree, whatever core.autocrlf says.
+* text=auto eol=lf
+
+# Binary files: never touched.
+*.xlsx binary
+*.rds binary
+*.rda binary
+*.RData binary
+*.fcs binary
+*.png binary
+*.pdf binary
+*.zip binary
