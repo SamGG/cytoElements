@@ -28,11 +28,17 @@ fb_get_exprs <- function(
       for (j in colnames(fb@exprs)) {  # reverse transformation is needed
         fun_id <- match(j, names(fb@options$transforms))
         if (!is.na(fun_id))
-          result[,j] <- (fb@options$transforms[[fun_id]])(result[,j])
+          result[, j] <- (fb@options$transforms[[fun_id]])(result[, j])
       }
     } else {
-      if (is.null(fb@options$transforms) || is.null(fb@options$revtransforms))
-        stop("Please define transformations.")
+      if (is.null(fb@options$revtransforms))
+        stop("Please define reverse transformations.")
+      result <- fb@exprs
+      for (j in colnames(fb@exprs)) {  # reverse transformation is needed
+        fun_id <- match(j, names(fb@options$revtransforms))
+        if (!is.na(fun_id))
+          result[, j] <- (fb@options$revtransforms[[fun_id]])(result[, j])
+      }
     }
   } else {
     if (is.null(fb@exprs))

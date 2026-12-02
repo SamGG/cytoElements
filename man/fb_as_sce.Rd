@@ -4,19 +4,72 @@
 \alias{fb_as_sce}
 \title{fb_as_sce}
 \usage{
-fb_as_sce(fb, assay_name = "exprs")
+fb_as_sce(
+  fb,
+  markers = NULL,
+  marker_col = NULL,
+  marker_names = c("antigen", "guess_antigen", "fcs_colname"),
+  keep_other = FALSE,
+  sample_col = "sample_id",
+  condition_col = "condition",
+  patient_col = sample_col,
+  design_cols = NULL,
+  counts = TRUE
+)
 }
 \arguments{
-\item{fb}{a flowBunch.}
+\item{fb}{A flowBunch with cells loaded (\code{fb_load_cells()}).}
 
-\item{assay_name}{string, name of the assay slot.}
+\item{markers}{Character. The markers to use as rows (antigens or FCS column
+names), all of class "type". Exclusive with \code{marker_col}. Without both, the
+markers guessed by \code{which_is_marker()} are used.}
+
+\item{marker_col}{Character. A column of the panel that identifies the
+markers: either the classes "type", "state" and "none", or a mark (1, TRUE,
+yes, x...) on the "type" markers.}
+
+\item{marker_names}{Which column of the panel names the rows.}
+
+\item{keep_other}{Logical. Also keep the other channels (scatter, time...) as
+rows of class "none".}
+
+\item{sample_col}{Character. The pheno column that identifies a file (one
+sample per file); it becomes \code{sample_id}.}
+
+\item{condition_col, patient_col}{Character. The pheno columns that become
+\code{condition} and \code{patient_id}. \code{condition_col = NULL} leaves the condition
+out; \code{patient_col} is \code{sample_col} by default.}
+
+\item{design_cols}{Character. Other pheno columns to copy as factors (for
+instance "batch"). Keep only the columns of the design: every non-numeric
+column is listed in \code{experiment_info}.}
+
+\item{counts}{Logical. Fill the \code{counts} assay when it can be recovered.}
 }
 \value{
 A SingleCellExperiment object.
 }
 \description{
-Convert a flowBunch to a SingleCellExperiment object.
+Convert a flowBunch with cells loaded to a
+SingleCellExperiment laid out as \code{CATALYST::prepData()} does, so that the
+CATALYST functions can be used on it.
+\itemize{
+\item assays: \code{counts} (not transformed) and \code{exprs} (transformed with the
+transformations of the panel). When the cells were loaded not
+transformed, \code{counts} is \code{fb@exprs}; when they were transformed at
+loading, \code{counts} is recovered with the reverse transformations, which is
+correct only if the transformations of the panel did not change since the
+cells were loaded (the values are those after compensation).
+\item rows: the markers (see \code{markers}), named by antigen.
+\item \code{rowData}: \code{channel_name} (FCS column), \code{marker_name}, \code{marker_class}
+(factor: "type", "state", "none").
+\item \code{colData}: \code{sample_id}, \code{condition} and \code{patient_id} (factors, levels in
+the order of the pheno table), the \code{design_cols}, \code{file_no}, \code{cell_no}.
+The columns are named after the cells, \verb{<sample_id>_<cell_no>}.
+\item \code{metadata}: \code{experiment_info} (one row per sample, with \code{n_cells}) and
+\code{transform_table} (the transformation of each row).
+}
 }
 \examples{
-# sce <- fb_as_sce(fb)
+# sce <- fb_as_sce(fb, markers = c("CD3", "CD4"), design_cols = "batch")
 }

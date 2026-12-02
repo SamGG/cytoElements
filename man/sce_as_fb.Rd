@@ -15,19 +15,28 @@ sce_as_fb(
 \arguments{
 \item{sce}{a SingleCellExperiment.}
 
-\item{fb}{a flowBunch (if NULL, creates a new one).}
+\item{fb}{a flowBunch (if NULL, a new one is created).}
 
-\item{assay_name}{string, name of the assay slot to extract.}
+\item{assay_name}{string, name of the assay to extract. The cells are
+flagged as transformed unless it is "counts".}
 
 \item{sample_id_col}{string, name of the sample_id column in colData.}
 
-\item{cell_no_col}{string, name of the cell_no column in colData.}
+\item{cell_no_col}{string, name of the cell_no column in colData; the
+position in the sample when absent.}
 }
 \value{
 A flowBunch.
 }
 \description{
-Convert a SingleCellExperiment back to a flowBunch.
+Convert a SingleCellExperiment (for instance one made by
+\code{fb_as_sce()} and analysed with CATALYST) back to a flowBunch: the cells
+of one assay become \verb{@exprs}.
+
+With \code{fb}, the pheno table, the panel and the options of that flowBunch
+are kept, and only the cells are replaced (\code{file_no} of the cells must be
+in its pheno table). Without, a pheno table with one row per sample and a
+panel are made from the \code{colData} and the \code{rowData}.
 }
 \examples{
 # fb <- sce_as_fb(sce, fb)
