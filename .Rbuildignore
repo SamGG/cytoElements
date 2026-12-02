@@ -3,5 +3,6 @@
 wip*.*
 R/wip.R
 dev
+wip
 ^\.positai$
 ^\.claude$
