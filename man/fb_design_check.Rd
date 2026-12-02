@@ -16,7 +16,9 @@ fb_design_check(
   require_ref_file = FALSE,
   require_ref_batch = FALSE,
   min_files = 2,
-  count_ratio = 3
+  count_ratio = 3,
+  max_group_ratio = 3,
+  min_group = 2
 )
 }
 \arguments{
@@ -45,13 +47,22 @@ is flagged too (flagging a file that is not a reference file is an error).}
 fewer files.}
 
 \item{count_ratio}{Numeric. Warn when the mean number of cells of the
-batches differs by more than this factor.}
+batches differs by more than this factor, and when the number of cells of
+the conditions differs by more than this factor while the numbers of files
+look fine.}
+
+\item{max_group_ratio}{Numeric. Warn when the number of files of the
+conditions differs by more than this factor, in a batch or overall.}
+
+\item{min_group}{Numeric. Warn when the smallest group (the files of a
+condition in a batch) holds fewer files. See \code{fb_group_balance()}.}
 }
 \value{
 A list with \code{issues} (a data.frame: \code{level} = "error" or "warning",
 \code{check}, \code{message}), \code{ok} (no error), \code{design} (the table of the number of
-files by batch and condition) and \code{batches} (a data.frame with one row per
-batch: files, conditions, reference files, cells).
+files by batch and condition), \code{balance} (see \code{fb_group_balance()}, \code{NULL}
+without design) and \code{batches} (a data.frame with one row per batch: files,
+conditions, reference files, cells, \code{max_group_ratio}).
 }
 \description{
 Check the experimental design written in the pheno table: which
