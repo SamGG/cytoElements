@@ -2,7 +2,7 @@
 % Please edit documentation in R/sampling.R
 \name{sample_knn}
 \alias{sample_knn}
-\title{Approximate nearest-neighbour subsampling via HNSW.}
+\title{Approximate nearest-neighbour subsampling via HNSW}
 \usage{
 sample_knn(
   matx,

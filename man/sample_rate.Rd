@@ -2,7 +2,7 @@
 % Please edit documentation in R/sampling.R
 \name{sample_rate}
 \alias{sample_rate}
-\title{Sample indices according to the given rates per cluster.}
+\title{Sample indices according to the given rates per cluster}
 \usage{
 sample_rate(n, rates, cluster, replace = FALSE, post_rand = TRUE)
 }
