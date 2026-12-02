@@ -1,4 +1,4 @@
-#' Sample indices according to the given rates per cluster.
+#' Sample indices according to the given rates per cluster
 #'
 #' The function \code{sample_rate} aims to balance the size of various clusters
 #' in order to get a better picture of each cluster group.
@@ -85,7 +85,7 @@ sample_rate <- function(n, rates, cluster, replace = FALSE, post_rand = TRUE) {
 }
 
 
-#' Approximate nearest-neighbour subsampling via HNSW.
+#' Approximate nearest-neighbour subsampling via HNSW
 #'
 #' Given a distance matrix or precomputed k-nearest-neighbour graph, iteratively
 #' removes redundant points by selecting a random survivor and eliminating all
