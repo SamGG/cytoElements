@@ -1,0 +1,32 @@
+ID7000:
+  type: "spectral"
+  scatter_max: 1048576
+  expr_min: -111
+  non_spectral_channels: ["TIME", "SSC", "FSC"]
+  af_channel: "405CH7-A"
+  transformation:
+    type: "logicle"
+    w: 0.5
+    t: 1000000
+    m: 4.5
+    a: 0
+
+Helios:
+  type: "mass"
+  scatter_max: 2000
+  expr_min: -10
+  non_spectral_channels: ["Time", "Event_length", "Center", "Offset", "Width", "Residual"]
+  transformation:
+    type: "asinh"
+    cofactor: 5
+
+generic:
+  type: "flow"
+  scatter_max: 1048576
+  expr_min: -111
+  non_channels: ["Time", "FSC-A", "FSC-H", "FSC-W", "SSC-A", "SSC-H", "SSC-W"]
+  transformation:
+    type: "asinh"
+    cofactor: 150
+
+# "mass", "flow", "spectral", "transformed"
