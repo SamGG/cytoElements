@@ -8,7 +8,7 @@ fb_export_fcs(
   fb,
   counts_col,
   outdir,
-  by = c("all", "batch", "condition", "file"),
+  by = c("all", "batch", "condition", "condition_batch", "file"),
   batch_col = "batch",
   condition_col = "condition",
   annotate = NULL,
@@ -18,7 +18,8 @@ fb_export_fcs(
   astrolabe_dir = NULL,
   name = fb@storage$basen,
   overwrite = FALSE,
-  verbose = 1
+  verbose = 1,
+  exclude_empty = FALSE
 )
 }
 \arguments{
@@ -30,7 +31,8 @@ draw in each file (whole numbers >= 0).}
 \item{outdir}{string, output folder for the FCS files.}
 
 \item{by}{string, how the cells are grouped in files: "all", "batch",
-"condition" or "file".}
+"condition", "condition_batch" (one file for each condition and batch that
+have cells) or "file".}
 
 \item{batch_col, condition_col}{strings, pheno columns of the batch and of the
 condition (needed by \code{by} and used by default in \code{annotate}).}
@@ -53,30 +55,49 @@ channel (see \code{\link{fb_astrolabe_export}}), or NULL for none.}
 \item{overwrite}{logical, replace files that exist.}
 
 \item{verbose}{integer, verbosity level.}
+
+\item{exclude_empty}{logical, leave out the files with an empty value in a
+column of the grouping.}
 }
 \value{
 a list: fb (the flowBunch with file_no, the dictionary and the
 history updated: it is not saved), files (paths written), manifest (one row
-per file of pheno), dictionary, seed, astrolabe (paths written).
+per file of pheno; excluded says why a file with cells planned was left
+out, and its planned count is then 0), dictionary, seed, astrolabe (paths
+written).
 }
 \description{
 Draw in each FCS file of a flowBunch the number of cells planned
 in a pheno column (for instance made by \code{\link{fb_alloc_files}}),
 compensate each file with its own matrix, and write the cells to FCS files:
-a single file for all the cells, one file per batch, per condition, or one
-file per FCS file.
+a single file for all the cells, one file per batch, per condition, per
+condition and batch, or one file per FCS file.
 }
 \details{
 The files hold the channels of the panel, then file_no (the number
 of the file in pheno, see \code{\link{fb_freeze_file_no}}), cell_no (the
 row of the event in its original FCS file) and, for each pheno column of
-\code{annotate}, a channel \code{<column>_no} with an integer code >= 1.
+\code{annotate}, a channel \code{<column>_no} with an integer code >= 0.
 The codes are kept in the dictionary of the flowBunch (slot label): a code
-is given once and never changes, and a new value gets the next one.
+is given once and never changes, and a new value gets the next one, from 1.
+An empty value (NA, blank or the text "NA") has the code 0 and the label
+"NA"; it never leaves a file out.
 
 The events drawn for a file depend on the seed and its file_no only (same
 draws as \code{\link{fb_load_cells}}), so they are the same whatever the
 grouping. A file without compensation matrix is exported as it is, with a
 warning. The SPILL keyword is not kept: the values are compensated.
 Nothing is left on disk when an error stops the export.
+
+The files are named \code{<name>_<batch>.fcs}, \code{<name>_<condition>.fcs}
+or \code{<name>_<condition>_<batch>.fcs}; \code{<name>_all.fcs} for "all"
+and \code{<file>_sampled.fcs} for "file". Characters other than letters,
+digits, ".", "\emph{" and "-" become "}". Two groups that would get the same
+name, ignoring the case, stop the export.
+
+Files with an empty value in a column used by the grouping (the condition
+for "condition", the batch for "batch", both for "condition_batch") form the
+group "NA". With \code{exclude_empty}, they are left out instead, with a
+warning: they are not read, and the manifest says why. "all" and "file" use
+no column. To leave out chosen files, give them a count of 0.
 }

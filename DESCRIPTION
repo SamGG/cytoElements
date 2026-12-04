@@ -1,6 +1,6 @@
 Package: cytoElements
 Title: Elements to Build Cytometry Analysis Pipelines
-Version: 0.1.4
+Version: 0.1.5
 Authors@R: 
     c(person(given = "Samuel",
            family = "Granjeaud",

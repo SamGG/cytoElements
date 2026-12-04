@@ -36,15 +36,25 @@
 }
 
 
+# the text of a pheno column, NA when the value is empty: NA, blank, or the text
+# "NA"
+.value_or_na <- function(
+    x
+) {
+  value <- fb_text(x)
+  value[!is.na(value) & value == "NA"] <- NA_character_
+  value
+}
+
+
 # Add to the dictionary the values of the pheno columns `cols` (all the files,
 # not only the sampled ones) and of file_no. A level given once is never
-# changed: a value met later gets the next integer. Values are numbered in
-# alphabetical order the first time. A value is empty only for files in
-# `planned` = FALSE.
+# changed: a value met later gets the next integer. Values are numbered from 1
+# in alphabetical order the first time; a column with an empty value gets the
+# level 0, label "NA".
 .update_dictionary <- function(
     fb,
-    cols,
-    planned
+    cols
 ) {
   lab <- .label_table(fb)
   pheno <- fb@pheno
@@ -56,10 +66,12 @@
            "source (", paste(unique(old$pheno_col), collapse = ", "),
            "), not of pheno column '", col, "'.", call. = FALSE)
     }
-    value <- fb_text(pheno[[col]])
-    if (any(is.na(value) & planned)) {
-      stop("Column '", col, "' is empty for file(s) to export: ",
-           fb_first(pheno$file_name[is.na(value) & planned]), call. = FALSE)
+    value <- .value_or_na(pheno[[col]])
+    if (anyNA(value) && !"NA" %in% old$label) {
+      lab <- rbind(lab, data.frame(
+        pheno_col = col, fcs_colname = channel, level = 0L, label = "NA",
+        stringsAsFactors = FALSE
+      ))
     }
     new <- setdiff(sort(unique(value[!is.na(value)])), old$label)
     if (length(new)) {
@@ -155,15 +167,17 @@ fb_astrolabe_export <- function(
 #' @description Draw in each FCS file of a flowBunch the number of cells planned
 #'   in a pheno column (for instance made by \code{\link{fb_alloc_files}}),
 #'   compensate each file with its own matrix, and write the cells to FCS files:
-#'   a single file for all the cells, one file per batch, per condition, or one
-#'   file per FCS file.
+#'   a single file for all the cells, one file per batch, per condition, per
+#'   condition and batch, or one file per FCS file.
 #'
 #' @details The files hold the channels of the panel, then file_no (the number
 #'   of the file in pheno, see \code{\link{fb_freeze_file_no}}), cell_no (the
 #'   row of the event in its original FCS file) and, for each pheno column of
-#'   \code{annotate}, a channel \code{<column>_no} with an integer code >= 1.
+#'   \code{annotate}, a channel \code{<column>_no} with an integer code >= 0.
 #'   The codes are kept in the dictionary of the flowBunch (slot label): a code
-#'   is given once and never changes, and a new value gets the next one.
+#'   is given once and never changes, and a new value gets the next one, from 1.
+#'   An empty value (NA, blank or the text "NA") has the code 0 and the label
+#'   "NA"; it never leaves a file out.
 #'
 #'   The events drawn for a file depend on the seed and its file_no only (same
 #'   draws as \code{\link{fb_load_cells}}), so they are the same whatever the
@@ -171,14 +185,29 @@ fb_astrolabe_export <- function(
 #'   warning. The SPILL keyword is not kept: the values are compensated.
 #'   Nothing is left on disk when an error stops the export.
 #'
+#'   The files are named \code{<name>_<batch>.fcs}, \code{<name>_<condition>.fcs}
+#'   or \code{<name>_<condition>_<batch>.fcs}; \code{<name>_all.fcs} for "all"
+#'   and \code{<file>_sampled.fcs} for "file". Characters other than letters,
+#'   digits, ".", "_" and "-" become "_". Two groups that would get the same
+#'   name, ignoring the case, stop the export.
+#'
+#'   Files with an empty value in a column used by the grouping (the condition
+#'   for "condition", the batch for "batch", both for "condition_batch") form the
+#'   group "NA". With \code{exclude_empty}, they are left out instead, with a
+#'   warning: they are not read, and the manifest says why. "all" and "file" use
+#'   no column. To leave out chosen files, give them a count of 0.
+#'
 #' @param fb a flowBunch.
 #' @param counts_col string, the pheno column holding the number of cells to
 #'   draw in each file (whole numbers >= 0).
 #' @param outdir string, output folder for the FCS files.
 #' @param by string, how the cells are grouped in files: "all", "batch",
-#'   "condition" or "file".
+#'   "condition", "condition_batch" (one file for each condition and batch that
+#'   have cells) or "file".
 #' @param batch_col,condition_col strings, pheno columns of the batch and of the
 #'   condition (needed by \code{by} and used by default in \code{annotate}).
+#' @param exclude_empty logical, leave out the files with an empty value in a
+#'   column of the grouping.
 #' @param annotate character, pheno columns appended as integer channels. By
 #'   default batch_col and condition_col, when they are in pheno.
 #' @param seed integer, master random seed. One is drawn when missing, and
@@ -193,7 +222,9 @@ fb_astrolabe_export <- function(
 #'
 #' @return a list: fb (the flowBunch with file_no, the dictionary and the
 #'   history updated: it is not saved), files (paths written), manifest (one row
-#'   per file of pheno), dictionary, seed, astrolabe (paths written).
+#'   per file of pheno; excluded says why a file with cells planned was left
+#'   out, and its planned count is then 0), dictionary, seed, astrolabe (paths
+#'   written).
 #' @importFrom checkmate assertClass assertString assertFlag assertCharacter
 #' @importFrom flowCore read.FCS write.FCS flowFrame
 #' @export
@@ -202,7 +233,7 @@ fb_export_fcs <- function(
     fb,
     counts_col,
     outdir,
-    by = c("all", "batch", "condition", "file"),
+    by = c("all", "batch", "condition", "condition_batch", "file"),
     batch_col = "batch",
     condition_col = "condition",
     annotate = NULL,
@@ -212,9 +243,11 @@ fb_export_fcs <- function(
     astrolabe_dir = NULL,
     name = fb@storage$basen,
     overwrite = FALSE,
-    verbose = 1
+    verbose = 1,
+    exclude_empty = FALSE
 ) {
   assertClass(fb, "flowBunch")
+  assertFlag(exclude_empty)
   assertString(counts_col)
   assertString(outdir)
   assertString(batch_col, null.ok = TRUE)
@@ -240,14 +273,42 @@ fb_export_fcs <- function(
   planned <- counts > 0
   if (!any(planned)) stop("No cell planned in '", counts_col, "'.", call. = FALSE)
 
-  # the grouping, and the columns appended
-  group_col <- switch(by, batch = batch_col, condition = condition_col)
-  if (by %in% c("batch", "condition") &&
-      (is.null(group_col) || !group_col %in% colnames(pheno))) {
-    stop("Grouping by ", by, " needs a column of pheno: '",
-         if (is.null(group_col)) "" else group_col, "' not found.",
-         call. = FALSE)
+  # the columns of the grouping, and their values
+  group_cols <- switch(
+    by,
+    batch = list(batch = batch_col),
+    condition = list(condition = condition_col),
+    condition_batch = list(condition = condition_col, batch = batch_col),
+    list()
+  )
+  reason <- rep(NA_character_, n_files)
+  values <- list()
+  for (what in names(group_cols)) {
+    col <- group_cols[[what]]
+    if (is.null(col) || !col %in% colnames(pheno))
+      stop("Grouping by ", by, " needs a column of pheno: '",
+           if (is.null(col)) "" else col, "' not found.", call. = FALSE)
+    value <- .value_or_na(pheno[[col]])
+    empty <- is.na(value)
+    value[empty] <- "NA"
+    values[[what]] <- value
+    if (!exclude_empty) next
+    reason[empty] <- ifelse(
+      is.na(reason[empty]), paste("empty", what),
+      paste(reason[empty], "and", what)
+    )
   }
+  excluded <- planned & !is.na(reason)
+  reason[!excluded] <- NA_character_
+  excluded_cells <- sum(counts[excluded])
+  planned[excluded] <- FALSE
+  counts[excluded] <- 0L
+  if (!any(planned))
+    stop("No file left to export: every file with cells planned has an ",
+         paste(unique(reason[excluded]), collapse = " or an "), ".",
+         call. = FALSE)
+
+  # the columns appended
   if (is.null(annotate)) {
     annotate <- intersect(c(batch_col, condition_col), colnames(pheno))
   }
@@ -266,35 +327,39 @@ fb_export_fcs <- function(
          call. = FALSE)
 
   # the dictionary is made first: a problem stops before any file is read
-  dictionary <- .update_dictionary(fb, annotate, planned)
-  group_value <- switch(
-    by,
-    all = rep("all", n_files),
-    batch = fb_text(pheno[[batch_col]]),
-    condition = fb_text(pheno[[condition_col]]),
-    file = tools::file_path_sans_ext(basename(pheno$file_name))
-  )
-  if (any(is.na(group_value) & planned))
-    stop("Empty ", by, " for file(s) to export: ",
-         fb_first(pheno$file_name[is.na(group_value) & planned]), call. = FALSE)
-  group_value[!planned] <- NA_character_
-  if (by == "file" && anyDuplicated(group_value[planned]))
+  dictionary <- .update_dictionary(fb, annotate)
+  if (!length(values)) {
+    values <- list(if (by == "all") {
+      rep("all", n_files)
+    } else {
+      tools::file_path_sans_ext(basename(pheno$file_name))
+    })
+  }
+  # a group is told by its values, never by the text of its name: with "_"
+  # between them, a_b + c and a + b_c would be mixed
+  group_key <- do.call(paste, c(unname(values), sep = "\r"))
+  group_label <- do.call(paste, c(unname(values), sep = " / "))
+  stem <- do.call(paste, c(lapply(unname(values), .safe_label), sep = "_"))
+  group_key[!planned] <- NA_character_
+  group_label[!planned] <- NA_character_
+  if (by == "file" && anyDuplicated(group_key[planned]))
     stop("Two files have the same name: ",
-         fb_first(group_value[planned][duplicated(group_value[planned])]),
+         fb_first(group_key[planned][duplicated(group_key[planned])]),
          call. = FALSE)
-  groups <- sort(unique(group_value[!is.na(group_value)]))
-  safe <- .safe_label(groups)
-  if (anyDuplicated(safe))
+  groups <- sort(unique(group_key[!is.na(group_key)]))
+  first <- match(groups, group_key)
+  # the case is ignored: Windows does not tell the files apart
+  twice <- tolower(stem[first])
+  if (anyDuplicated(twice))
     stop("Two groups give the same file name: ",
-         paste(groups[safe %in% safe[duplicated(safe)]], collapse = ", "),
+         paste(group_label[first][twice %in% twice[duplicated(twice)]],
+               collapse = ", "),
          call. = FALSE)
-  out_names <- switch(
-    by,
-    all = paste0(name, "_all.fcs"),
-    batch = paste0(name, "_batch_", safe, ".fcs"),
-    condition = paste0(name, "_condition_", safe, ".fcs"),
-    file = paste0(safe, "_sampled.fcs")
-  )
+  out_names <- if (by == "file") {
+    paste0(stem[first], "_sampled.fcs")
+  } else {
+    paste0(name, "_", stem[first], ".fcs")
+  }
   out_paths <- file.path(outdir, out_names)
   if (!overwrite && any(file.exists(out_paths)))
     stop("File(s) exist: ", fb_first(basename(out_paths[file.exists(out_paths)])),
@@ -324,21 +389,23 @@ fb_export_fcs <- function(
   dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   file_seeds <- .file_seeds(seed, max(pheno$file_no))
   manifest <- data.frame(
-    file_no = pheno$file_no, file_name = pheno$file_name, group = group_value,
+    file_no = pheno$file_no, file_name = pheno$file_name, group = group_label,
     output = NA_character_, planned = counts, obtained = 0L,
     events = NA_integer_, seed = file_seeds[pheno$file_no],
     compensation = ifelse(planned, NA_character_, "not read"),
-    stringsAsFactors = FALSE
+    excluded = reason, stringsAsFactors = FALSE
   )
   codes <- lapply(stats::setNames(annotate, channels), function(col) {
     lab <- dictionary[dictionary$fcs_colname == .no_channel(col), ]
-    lab$level[match(fb_text(pheno[[col]]), lab$label)]
+    value <- .value_or_na(pheno[[col]])
+    value[is.na(value)] <- "NA"
+    lab$level[match(value, lab$label)]
   })
   written <- character(0)
   done <- FALSE
   on.exit(if (!done) unlink(written), add = TRUE)
   for (g in seq_along(groups)) {
-    rows <- which(group_value == groups[g])
+    rows <- which(group_key == groups[g])
     parts <- vector("list", length(rows))
     for (k in seq_along(rows)) {
       i <- rows[k]
@@ -388,6 +455,11 @@ fb_export_fcs <- function(
   if (any(unc))
     warning(sum(unc), " file(s) exported without compensation (no usable ",
             "matrix): ", fb_first(basename(manifest$file_name[unc])),
+            call. = FALSE)
+  if (any(excluded))
+    warning(sum(excluded), " file(s) left out of the export (",
+            excluded_cells, " planned cells), empty value in a column of the ",
+            "grouping: ", fb_first(basename(pheno$file_name[excluded])),
             call. = FALSE)
   done <- TRUE
   list(

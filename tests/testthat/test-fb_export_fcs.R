@@ -67,7 +67,7 @@ test_that("grouping by batch, condition or file gives the same cells", {
   }
   x <- fb_four()
   expect_equal(sort(basename(export(x, by = "batch")$files)),
-               c("demo_batch_b1.fcs", "demo_batch_b2.fcs"))
+               c("demo_b1.fcs", "demo_b2.fcs"))
   x <- fb_four()
   expect_equal(sort(basename(export(x, by = "file")$files)),
                paste0("f", 1:4, "_sampled.fcs"))
@@ -172,12 +172,6 @@ test_that("a problem stops the export and leaves nothing on disk", {
   expect_error(export(too_many, by = "batch"), "fewer than the 2500 planned")
   expect_equal(list.files(too_many$out), character(0))     # the first file was removed
 
-  empty <- fb_four()
-  empty$fb@pheno$condition[3] <- ""
-  expect_error(export(empty, by = "all"), "empty for file\\(s\\) to export")
-  empty$fb@pheno$plan[3] <- 0L                             # not exported: no problem
-  expect_silent(export(empty, by = "all"))
-
   clash <- fb_four()
   clash$fb@panel <- rbind(clash$fb@panel, data.frame(fcs_colname = "batch_no",
                                                     antigen = "batch_no"))
@@ -209,4 +203,142 @@ test_that("files with no cell planned are not read, and an unused channel clash 
   expect_error(fb_export_fcs(x$fb, "plan", x$out, by = "file",
                              overwrite = TRUE, seed = 1L, verbose = 0,
                              annotate = c("batch", "batch_no")), "Not in pheno")
+})
+
+test_that("condition by batch makes one file for each combination, with the same cells", {
+  x <- fb_four()
+  whole <- read_all(export(x, by = "all")$files)[[1]]
+  res <- export(x, by = "condition_batch")
+  expect_equal(sort(basename(res$files)), sort(c(
+    "demo_c1_b1.fcs", "demo_c1_b2.fcs", "demo_c2_b1.fcs", "demo_c2_b2.fcs")))
+  parts <- read_all(res$files)
+  together <- do.call(rbind, parts)
+  together <- together[order(together[, "file_no"], together[, "cell_no"]), ]
+  whole <- whole[order(whole[, "file_no"], whole[, "cell_no"]), ]
+  expect_equal(unname(together), unname(whole))
+  expect_true(all(is.na(res$manifest$excluded)))
+
+  # two files of the same combination go together, a missing one gives no file
+  y <- fb_four()
+  y$fb@pheno$condition <- c("c1", "c1", "c1", "c2")
+  res <- export(y, by = "condition_batch")
+  expect_length(res$files, 3)
+  expect_equal(sum(res$manifest$output == "demo_c1_b1.fcs"), 2)
+  expect_error(export(y, by = "condition_batch", batch_col = "zzz",
+                      overwrite = TRUE), "needs a column")
+})
+
+test_that("a file with an empty value in a column of the grouping is left out", {
+  # the temporary folder lasts as long as the test, not as this helper
+  here <- environment()
+  empty <- function() {
+    x <- fb_four(here)
+    x$fb@pheno$condition[2] <- ""
+    x$fb@pheno$batch[3] <- NA
+    x
+  }
+  expected <- list(
+    condition_batch = c(NA, "empty condition", "empty batch", NA),
+    condition = c(NA, "empty condition", NA, NA),
+    batch = c(NA, NA, "empty batch", NA)
+  )
+  for (by in names(expected)) {
+    x <- empty()
+    # a left out file is not even looked for
+    gone <- which(!is.na(expected[[by]]))
+    unlink(x$fb@pheno$file_name[gone])
+    expect_warning(
+      res <- export(x, by = by, annotate = character(0), exclude_empty = TRUE),
+      paste(length(gone), "file\\(s\\) left out"))
+    expect_equal(res$manifest$excluded, as.character(expected[[by]]))
+    expect_equal(res$manifest$obtained,
+                 ifelse(is.na(expected[[by]]), c(100L, 200L, 300L, 400L), 0L))
+    expect_true(all(is.na(res$manifest$output[gone])))
+    expect_false(any(grepl("NA", basename(res$files))))
+  }
+  # "all" and "file" leave no file out
+  for (by in c("all", "file")) {
+    res <- export(empty(), by = by, annotate = character(0),
+                  exclude_empty = TRUE)
+    expect_equal(res$manifest$obtained, c(100L, 200L, 300L, 400L))
+  }
+  both <- empty()
+  both$fb@pheno$batch[2] <- " "
+  expect_warning(
+    res <- export(both, by = "condition_batch", annotate = character(0),
+                  exclude_empty = TRUE))
+  expect_equal(res$manifest$excluded[2], "empty condition and batch")
+  # an appended column never leaves a file out
+  expect_silent(res <- export(empty(), by = "all", exclude_empty = TRUE))
+  expect_equal(res$manifest$obtained, c(100L, 200L, 300L, 400L))
+})
+
+test_that("nothing left to export is an error", {
+  x <- fb_four()
+  x$fb@pheno$batch <- ""
+  expect_error(export(x, by = "batch", exclude_empty = TRUE),
+               "No file left to export")
+  expect_false(dir.exists(x$out))
+})
+
+test_that("an empty value has the code 0 and the label NA", {
+  x <- fb_four()
+  x$fb@pheno$condition <- c("c1", "", "NA", NA)
+  adir <- file.path(x$out, "astrolabe")
+  res <- export(x, by = "all", astrolabe_dir = adir)
+  m <- read_all(res$files)[[1]]
+  code <- tapply(m[, "condition_no"], m[, "file_no"], unique)
+  expect_equal(as.vector(code), c(1, 0, 0, 0))
+  d <- res$dictionary[res$dictionary$fcs_colname == "condition_no", ]
+  expect_equal(d$level[order(d$level)], c(0L, 1L))
+  expect_equal(d$label[order(d$level)], c("NA", "c1"))
+  csv <- utils::read.csv(file.path(adir, "condition_no.csv"),
+                         na.strings = character(0))
+  expect_equal(csv$value, c(0L, 1L))
+  expect_equal(csv$label, c("NA", "c1"))
+
+  # a later export keeps the codes, and the row of NA stays once
+  again <- res$fb
+  again@pheno$condition <- c("c1", "a0", "", "c1")
+  y <- list(fb = again, out = file.path(x$out, "later"))
+  d <- export(y, by = "all")$dictionary
+  d <- d[d$fcs_colname == "condition_no", ]
+  expect_equal(d$level[match(c("NA", "c1", "a0"), d$label)], c(0L, 1L, 2L))
+  expect_equal(sum(d$label == "NA"), 1)
+})
+
+test_that("empty values of the grouping make the group NA", {
+  x <- fb_four()
+  x$fb@pheno$condition[2] <- ""
+  x$fb@pheno$batch[3] <- "NA"
+  expected <- list(
+    condition = c("demo_c1.fcs", "demo_NA.fcs", "demo_c2.fcs"),
+    batch = c("demo_b1.fcs", "demo_b2.fcs", "demo_NA.fcs"),
+    condition_batch = c("demo_c1_b1.fcs", "demo_NA_b1.fcs",
+                        "demo_c1_NA.fcs", "demo_c2_b2.fcs")
+  )
+  for (by in names(expected)) {
+    expect_silent(res <- export(x, by = by, overwrite = TRUE))
+    expect_setequal(basename(res$files), expected[[by]])
+    expect_equal(sum(res$manifest$obtained), 1000L)
+    expect_true(all(is.na(res$manifest$excluded)))
+  }
+  expect_equal(res$manifest$group[2], "NA / b1")
+  # a count of 0 leaves a file out, whatever the grouping
+  x$fb@pheno$plan[2] <- 0L
+  res <- export(x, by = "condition", overwrite = TRUE)
+  expect_false("demo_NA.fcs" %in% basename(res$files))
+})
+
+test_that("two groups never share a file name", {
+  x <- fb_four()
+  x$fb@pheno$condition <- c("a_b", "a", "a_b", "a")
+  x$fb@pheno$batch <- c("c", "b_c", "c", "b_c")
+  expect_error(export(x, by = "condition_batch"),
+               "same file name: a / b_c, a_b / c")
+  expect_false(dir.exists(x$out))
+  y <- fb_four()
+  y$fb@pheno$condition <- c("Ctrl", "ctrl", "Ctrl", "ctrl")
+  expect_error(export(y, by = "condition"),
+               "same file name: (Ctrl, ctrl|ctrl, Ctrl)")
 })
