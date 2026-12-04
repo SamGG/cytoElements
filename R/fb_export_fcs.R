@@ -100,7 +100,9 @@
 #' @description Write the dictionary of the appended channels in the format
 #'   asked by Astrolabe: one CSV file per channel, named <channel>.csv, with the
 #'   columns value (the integer code) and label (the text), UTF-8, without
-#'   byte order mark.
+#'   byte order mark. When a channel has several annotations (several pheno_col
+#'   in the dictionary), <channel>.csv holds the first one and each of the
+#'   others is written to <annotation>/<channel>.csv.
 #'
 #' @param fb a flowBunch.
 #' @param dir string, output folder (created if needed).
@@ -127,13 +129,22 @@ fb_astrolabe_export <- function(
     stop("No labels for channel(s): ", paste(unknown, collapse = ", "),
          call. = FALSE)
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  paths <- file.path(dir, paste0(fcs_colnames, ".csv"))
-  for (k in seq_along(fcs_colnames)) {
-    one <- lab[lab$fcs_colname == fcs_colnames[k], , drop = FALSE]
-    one <- one[order(one$level), ]
-    out <- data.frame(value = one$level, label = one$label,
-                      stringsAsFactors = FALSE)
-    write.csv(out, paths[k], row.names = FALSE, fileEncoding = "UTF-8")
+  paths <- character(0)
+  for (channel in fcs_colnames) {
+    rows <- lab[lab$fcs_colname == channel, , drop = FALSE]
+    annotations <- unique(rows$pheno_col)
+    for (k in seq_along(annotations)) {
+      one <- rows[rows$pheno_col %in% annotations[k], , drop = FALSE]
+      one <- one[order(one$level), ]
+      folder <- if (k == 1) dir else
+        file.path(dir, .safe_label(paste(annotations[k])))
+      dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+      path <- file.path(folder, paste0(channel, ".csv"))
+      out <- data.frame(value = one$level, label = one$label,
+                        stringsAsFactors = FALSE)
+      write.csv(out, path, row.names = FALSE, fileEncoding = "UTF-8")
+      paths <- c(paths, path)
+    }
   }
   paths
 }

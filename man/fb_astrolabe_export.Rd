@@ -21,5 +21,7 @@ the paths of the files written.
 Write the dictionary of the appended channels in the format
 asked by Astrolabe: one CSV file per channel, named \if{html}{\out{<channel>}}.csv, with the
 columns value (the integer code) and label (the text), UTF-8, without
-byte order mark.
+byte order mark. When a channel has several annotations (several pheno_col
+in the dictionary), \if{html}{\out{<channel>}}.csv holds the first one and each of the
+others is written to \if{html}{\out{<annotation>}}/\if{html}{\out{<channel>}}.csv.
 }
