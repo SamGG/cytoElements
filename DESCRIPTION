@@ -20,6 +20,7 @@ RoxygenNote: 7.3.3
 biocViews: FlowCytometry, SingleCell, Infrastructure, DataImport
 Imports:
     grDevices,
+    jsonlite,
     stats,
     methods,
     flowCore,
