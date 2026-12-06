@@ -44,3 +44,20 @@ fb_for <- function(dir, input, files) {
   fb@input$dirn <- input
   fb
 }
+
+# a flowBunch with a clustering (two annotations) and a dimension reduction
+with_analysis <- function(fb) {
+  fb@label <- data.frame(
+    pheno_col = c("cell type", "cell type", "lineage", "lineage"),
+    fcs_colname = "FlowSOM", level = c(1L, 2L, 1L, 2L),
+    label = c("T cells", "B cells", "lymphoid", "lymphoid"),
+    stringsAsFactors = FALSE
+  )
+  fb@procs <- list(analysis = data.frame(
+    fcs_colname = c("UMAP_1", "UMAP_2", "FlowSOM"),
+    name = c("UMAP", "UMAP", "FlowSOM"),
+    type = c("dr", "dr", "cluster"), axis = c(1L, 2L, NA),
+    stringsAsFactors = FALSE
+  ))
+  fb
+}

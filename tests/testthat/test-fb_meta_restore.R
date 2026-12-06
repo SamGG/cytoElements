@@ -228,3 +228,16 @@ test_that("a missing sheet is restored, a missing file is refused", {
   expect_false(res$ok)
   expect_null(res$fb)
 })
+
+test_that("an edited xlsx with the copies is restored without issue", {
+  fb <- with_analysis(meta_fb())
+  suppressMessages(fb_write(fb))
+  r <- suppressMessages(
+    fb_meta_restore(fb, fb_file_name(fb, FB_META_FMT)))
+  expect_equal(readxl::excel_sheets(fb_file_name(fb, FB_META_FMT)),
+               c("pheno", "panel", "dictionary", "analysis"))
+  expect_true(r$ok)
+  expect_equal(nrow(r$issues), 0)
+  expect_equal(r$fb@label, fb@label)
+  expect_equal(r$fb@procs$analysis, fb@procs$analysis)
+})

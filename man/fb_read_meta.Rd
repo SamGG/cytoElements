@@ -13,5 +13,6 @@ fb_read_meta(fb, file)
 }
 \description{
 Read pheno and panel sheets from a combined Excel file and
-replace in flowBunch.
+replace in flowBunch. The other sheets (dictionary, analysis, see
+\code{\link{fb_write_meta}}) are copies and are ignored.
 }

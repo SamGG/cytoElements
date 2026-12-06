@@ -19,9 +19,28 @@ is the option "cytoElements.backups" (5 by default).}
 the file path, invisibly.
 }
 \description{
-Write pheno and panel slots to a combined Excel file with two
-sheets ("pheno" and "panel"). The file is written aside then moved in
+Write pheno and panel slots to a combined Excel file with the
+sheets "pheno" and "panel". The file is written aside then moved in
 place, so a failure never leaves a half-written file. When Excel (or
 another program) holds the existing file, the function stops and the
 existing file is untouched.
+}
+\details{
+Two more sheets are written when they have rows, so that programs
+that cannot read the snapshot can tell the codes of the cells:
+\itemize{
+\item "dictionary": the dictionary of the flowBunch (slot label), with the
+columns pheno_col, fcs_colname, level and label. For a clustering,
+pheno_col is the name of the annotation (empty when it has none); for
+the codes of a pheno column, the column.
+\item "analysis": the results of an analysis, see
+\code{\link{fb_import_analysis}} (slot procs, element analysis), with
+the columns fcs_colname (the channel of the cells), name (of the
+analysis, unique), type ("dr" for a dimension reduction, "cluster")
+and axis (1 or 2 for the two channels of a dimension reduction,
+empty for a clustering).
+}
+They are copies: the snapshot stays the source of truth, they are
+rewritten at each write and never read back by
+\code{\link{fb_read_meta}}.
 }

@@ -1,7 +1,9 @@
 # Layout of a flowBunch on disk. A flowBunch is a folder (fb@storage$dirn); the
 # files carry the name of the flowBunch (fb@storage$basen) as prefix:
 #
-#   <dirn>/<name>-meta.xlsx        sheets "pheno" and "panel", editable
+#   <dirn>/<name>-meta.xlsx        sheets "pheno" and "panel", editable; and,
+#                                  when there are some, "dictionary" and
+#                                  "analysis" (copies, see fb_write_meta)
 #   <dirn>/<name>-flowBunch.rds    snapshot of the whole object (no exprs)
 #   <dirn>/backup/                 previous versions of the xlsx
 #
@@ -120,13 +122,50 @@ fb_backup_file <- function(
 }
 
 
+# The sheets of the xlsx that are copies of other slots, those that have rows:
+# the dictionary of the codes and the description of the analysis channels.
+.meta_extra_sheets <- function(
+    fb
+) {
+  sheets <- list()
+  dictionary <- .label_table(fb)
+  if (nrow(dictionary)) sheets$dictionary <- dictionary
+  analysis <- fb@procs$analysis
+  if (is.data.frame(analysis) && nrow(analysis)) {
+    columns <- c("fcs_colname", "name", "type", "axis")
+    analysis <- as.data.frame(analysis)
+    analysis[setdiff(columns, colnames(analysis))] <- NA
+    sheets$analysis <- analysis[columns]
+  }
+  sheets
+}
+
+
 #' @title fb_write_meta
 #'
-#' @description Write pheno and panel slots to a combined Excel file with two
-#'   sheets ("pheno" and "panel"). The file is written aside then moved in
+#' @description Write pheno and panel slots to a combined Excel file with the
+#'   sheets "pheno" and "panel". The file is written aside then moved in
 #'   place, so a failure never leaves a half-written file. When Excel (or
 #'   another program) holds the existing file, the function stops and the
 #'   existing file is untouched.
+#'
+#' @details Two more sheets are written when they have rows, so that programs
+#'   that cannot read the snapshot can tell the codes of the cells:
+#'   \itemize{
+#'     \item "dictionary": the dictionary of the flowBunch (slot label), with the
+#'       columns pheno_col, fcs_colname, level and label. For a clustering,
+#'       pheno_col is the name of the annotation (empty when it has none); for
+#'       the codes of a pheno column, the column.
+#'     \item "analysis": the results of an analysis, see
+#'       \code{\link{fb_import_analysis}} (slot procs, element analysis), with
+#'       the columns fcs_colname (the channel of the cells), name (of the
+#'       analysis, unique), type ("dr" for a dimension reduction, "cluster")
+#'       and axis (1 or 2 for the two channels of a dimension reduction,
+#'       empty for a clustering).
+#'   }
+#'   They are copies: the snapshot stays the source of truth, they are
+#'   rewritten at each write and never read back by
+#'   \code{\link{fb_read_meta}}.
 #'
 #' @param fb flowBunch
 #' @param file string, output file path.
@@ -153,9 +192,9 @@ fb_write_meta <- function(
   tmp <- tempfile(pattern = ".fb-meta-", tmpdir = dirname(file),
                   fileext = ".xlsx")
   on.exit(unlink(tmp), add = TRUE)
-  writexl::write_xlsx(list(
-    pheno = fb@pheno,
-    panel = fb@panel
+  writexl::write_xlsx(c(
+    list(pheno = fb@pheno, panel = fb@panel),
+    .meta_extra_sheets(fb)
   ), path = tmp)
   if (backup && file.exists(file))
     fb_backup_file(file)
@@ -211,7 +250,8 @@ fb_write <- function(
 #' @title fb_read_meta
 #'
 #' @description Read pheno and panel sheets from a combined Excel file and
-#'   replace in flowBunch.
+#'   replace in flowBunch. The other sheets (dictionary, analysis, see
+#'   \code{\link{fb_write_meta}}) are copies and are ignored.
 #'
 #' @param fb flowBunch
 #' @param file string, path to the combined Excel file.

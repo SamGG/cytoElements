@@ -169,3 +169,70 @@ test_that("a copy keeps working with file names relative to its folder", {
     npath(files)
   )
 })
+
+# ---- sheets that copy the dictionary and the analysis ------------------------
+
+test_that("the xlsx has the pheno and panel sheets only, without dictionary", {
+  dir <- new_dir()
+  fb_write(make_fb(dir))
+  expect_equal(
+    readxl::excel_sheets(file.path(dir, "demo-meta.xlsx")),
+    c("pheno", "panel")
+  )
+})
+
+test_that("the dictionary and the analysis are copied to their sheets", {
+  dir <- new_dir()
+  fb <- with_analysis(make_fb(dir))
+  fb_write(fb)
+  file <- file.path(dir, "demo-meta.xlsx")
+  expect_equal(
+    readxl::excel_sheets(file), c("pheno", "panel", "dictionary", "analysis")
+  )
+  dictionary <- as.data.frame(readxl::read_xlsx(file, sheet = "dictionary"))
+  expect_equal(colnames(dictionary), c("pheno_col", "fcs_colname", "level", "label"))
+  expect_equal(dictionary$label, fb@label$label)
+  expect_equal(dictionary$pheno_col, fb@label$pheno_col)
+  analysis <- as.data.frame(readxl::read_xlsx(file, sheet = "analysis"))
+  expect_equal(colnames(analysis), c("fcs_colname", "name", "type", "axis"))
+  expect_equal(analysis$fcs_colname, fb@procs$analysis$fcs_colname)
+  expect_equal(analysis$type, c("dr", "dr", "cluster"))
+  expect_equal(analysis$axis, c(1, 2, NA))
+})
+
+test_that("an annotation without name leaves its cell empty in the dictionary", {
+  dir <- new_dir()
+  fb <- with_analysis(make_fb(dir))
+  fb@label <- data.frame(
+    pheno_col = NA_character_, fcs_colname = "FlowSOM", level = 1:2,
+    label = c("T cells", "B cells"), stringsAsFactors = FALSE
+  )
+  fb_write(fb)
+  dictionary <- as.data.frame(readxl::read_xlsx(
+    file.path(dir, "demo-meta.xlsx"), sheet = "dictionary"))
+  expect_true(all(is.na(dictionary$pheno_col)))
+  expect_equal(dictionary$level, 1:2)
+})
+
+test_that("the copies are never read back, and are rewritten at each write", {
+  dir <- new_dir()
+  fb <- with_analysis(make_fb(dir))
+  fb_write(fb)
+  file <- file.path(dir, "demo-meta.xlsx")
+  back <- open_fb("demo", dir)
+  expect_equal(back@pheno$sample_id, c("a", "b"))
+  expect_null(back@label)                    # not read from the xlsx
+  expect_null(back@procs$analysis)
+  fb_write(back)                             # a read-back flowBunch, no analysis
+  expect_equal(readxl::excel_sheets(file), c("pheno", "panel"))
+})
+
+test_that("the dictionary and analysis of the snapshot are kept", {
+  dir <- new_dir()
+  fb <- with_analysis(make_fb(dir))
+  fb_write(fb)
+  # the snapshot written before the second write is still the source
+  back <- open_fb("demo", dir, from = "rdata")
+  expect_equal(back@label, fb@label)
+  expect_equal(back@procs$analysis, fb@procs$analysis)
+})
