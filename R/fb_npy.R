@@ -1,7 +1,6 @@
-# Results of an analysis as .npy files (the array format of numpy, version 1.0),
-# read in Python with numpy.load. A dimension reduction is an n x 2 matrix of
-# float32 (NaN: cell without coordinates), a clustering a vector of int32
-# (0: no cluster, never NA). Each file holds one array of one type.
+# Arrays as .npy files (the array format of numpy, version 1.0), read in Python
+# with numpy.load: the blocks of the cells of a flowBunch (fb_cells_store.R).
+# Each file holds one array of one type.
 
 .npy_magic <- as.raw(c(0x93, charToRaw("NUMPY")))
 

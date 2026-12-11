@@ -19,16 +19,20 @@ files must have different names.}
 
 \item{overwrite}{logical, whether to replace a flowBunch of the same name
 already in \code{to} (and the FCS files already in the folder of the
-copies). The xlsx replaced is backed up.}
+copies). The xlsx and json replaced are backed up.}
 }
 \value{
 the paths of the written files, invisibly (see \code{fb_write}).
 }
 \description{
-Copy a flowBunch to another folder. The FCS files stay where
-they are by default, and the file names of the copy become relative to its
-folder. With \code{copy_fcs}, the FCS files are copied too, so that the
-copy is self-contained.
+Copy a flowBunch to another folder: the whole flowBunch
+(dictionary, analyses, history, options, and its cells when it holds
+them), read from its snapshot (see \code{\link{fb_write}}); the folder of
+the source is never written. The FCS files stay where they are by default,
+and the file names of the copy become relative to its folder. With
+\code{copy_fcs}, the FCS files are copied too, so that the copy is
+self-contained. A folder holding an xlsx only (no snapshot) gives a copy
+of its pheno and panel, with a warning.
 }
 \details{
 The FCS files are found as in \code{\link{fb_resolve_fcs}}. The file

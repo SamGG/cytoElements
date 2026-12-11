@@ -1,19 +1,29 @@
 # Layout of a flowBunch on disk. A flowBunch is a folder (fb@storage$dirn); the
 # files carry the name of the flowBunch (fb@storage$basen) as prefix:
 #
-#   <dirn>/<name>-meta.xlsx        sheets "pheno" and "panel", editable; and,
-#                                  when there are some, "dictionary" and
-#                                  "analysis" (copies, see fb_write_meta)
-#   <dirn>/<name>-flowBunch.rds    snapshot of the whole object (no exprs)
-#   <dirn>/backup/                 previous versions of the xlsx
+#   <dirn>/<name>-meta.json        the flowBunch: every slot but exprs and
+#                                  storage (typed JSON, fb_json.R), the list of
+#                                  the blocks of the cells and the md5 of the
+#                                  xlsx; written last
+#   <dirn>/<name>-cells/           the cells (exprs), when written, as .npy
+#                                  blocks (fb_cells_store.R)
+#   <dirn>/<name>-meta.xlsx        a copy to edit: sheets "pheno" and "panel";
+#                                  and, when there are some, "dictionary" and
+#                                  "analysis" (see fb_write_meta)
+#   <dirn>/backup/                 previous versions of the xlsx and the json
 #
-# Folders written by older versions are still read: <dirn>/<name>/ holding
-# <name>-meta.xlsx and <name>-fcsBunch.RData (see fb_open).
+# The transformations (functions) are not saved: they are rebuilt from the
+# panel when the flowBunch is read. Snapshots written by older versions are
+# still read: <name>-flowBunch.rds, and <dirn>/<name>/ holding <name>-meta.xlsx
+# and <name>-fcsBunch.RData (see fb_open).
 
 # file name patterns, %s is the name of the flowBunch
 FB_META_FMT <- "%s-meta.xlsx"
-FB_RDS_FMT <- "%s-flowBunch.rds"
+FB_JSON_FMT <- "%s-meta.json"
+FB_RDS_FMT <- "%s-flowBunch.rds"     # older snapshot, read only
 FB_RDATA_FMT <- "%s-fcsBunch.RData"  # legacy snapshot, read only
+FB_JSON_FORMAT <- "cytoElements flowBunch"
+FB_JSON_VERSION <- 1L
 
 
 #' @title fb_file_path
@@ -109,10 +119,12 @@ fb_backup_file <- function(
   }
   if (!file.copy(file, target))
     stop("Cannot back up '", file, "' to '", target, "'.", call. = FALSE)
-  # prune the oldest backups of this file
+  # prune the oldest backups of this file (same stem and same extension: the
+  # json and the xlsx of a flowBunch share their stem)
   own_stem <- sub("\\.[^.]*$", "", basename(file))
   files <- list.files(backup_dir, full.names = TRUE)
-  files <- files[startsWith(basename(files), paste0(own_stem, "-"))]
+  files <- files[startsWith(basename(files), paste0(own_stem, "-")) &
+                   endsWith(basename(files), ext)]
   if (length(files) > keep) {
     ordered <- files[order(file.info(files)$mtime, files)]
     old <- setdiff(ordered[seq_len(length(files) - keep)], target)
@@ -205,9 +217,23 @@ fb_write_meta <- function(
 
 #' @title fb_write
 #'
-#' @description Write the given flowBunch in its folder: the pheno and panel
-#'   sheets (xlsx, previous version backed up) and a snapshot of the whole
-#'   object (rds).
+#' @description Write the given flowBunch in its folder: the xlsx to edit
+#'   (pheno and panel sheets, previous version backed up), the cells when
+#'   asked (blocks in \code{<name>-cells/}), then \code{<name>-meta.json},
+#'   which holds the flowBunch and is written last (previous version backed
+#'   up).
+#'
+#' @details \code{<name>-meta.json} holds every slot but the cells and the
+#'   storage, with their types, so that they read back as they were. The
+#'   transformations (functions) are not saved: they are rebuilt from the panel
+#'   when the flowBunch is read. A value that cannot be saved (a function in
+#'   \code{procs}, an object of another class) stops the write and is named.
+#'   The cells are saved in blocks: file_no and cell_no in int32, each analysis
+#'   of \code{procs$analysis} in its own block, the other channels in float32;
+#'   the code of a pheno column (\code{<column>_no}, written by the export) is
+#'   not saved when it can be derived exactly from the pheno table and the
+#'   dictionary, and is derived again on reading. A snapshot
+#'   \code{<name>-flowBunch.rds} left by an older version is removed.
 #'
 #' @param fb flowBunch
 #' @param write_exprs logical, write expressions; default to FALSE.
@@ -215,8 +241,8 @@ fb_write_meta <- function(
 #'   the folder; default to TRUE. When FALSE and files exist, nothing is
 #'   written and a message tells it.
 #'
-#' @return the paths of the written files (meta and snapshot), invisibly, or
-#'   NULL when nothing was written.
+#' @return the paths of the written files (meta: the xlsx, snapshot: the json),
+#'   invisibly, or NULL when nothing was written.
 #'
 #' @importFrom checkmate assertClass assertFlag
 #' @export
@@ -230,20 +256,85 @@ fb_write <- function(
   assertFlag(write_exprs)
   assertFlag(overwrite)
   meta <- fb_file_name(fb, FB_META_FMT)
-  snapshot <- fb_file_name(fb, FB_RDS_FMT)
-  if (!overwrite && (file.exists(meta) || file.exists(snapshot))) {
+  snapshot <- fb_file_name(fb, FB_JSON_FMT)
+  rds <- fb_file_name(fb, FB_RDS_FMT)
+  if (!overwrite && any(file.exists(c(meta, snapshot, rds)))) {
     message("flowBunch already on disk, not overwritten: ", fb_file_path(fb))
     return(invisible(NULL))
   }
+  # encode first: a value that cannot be saved stops before anything is written
+  slots <- .fb_encode_slots(fb)
+  layout <- if (write_exprs && !is.null(fb@exprs)) .cells_blocks(fb)
   fb_write_meta(fb, file = meta, backup = TRUE)
-  if (!write_exprs)
-    fb@exprs <- NULL
-  tmp <- tempfile(pattern = ".fb-rds-", tmpdir = dirname(snapshot),
-                  fileext = ".rds")
-  on.exit(unlink(tmp), add = TRUE)
-  saveRDS(fb, tmp)
-  fb_replace_file(tmp, snapshot)
+  cells_dir <- fb_file_name(fb, FB_CELLS_FMT)
+  cells <- if (!is.null(layout)) .cells_write(layout, cells_dir)
+  doc <- list(
+    format = FB_JSON_FORMAT, version = FB_JSON_VERSION,
+    written_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    cytoElements = tryCatch(
+      as.character(utils::packageVersion("cytoElements")),
+      error = function(e) NA_character_),
+    name = fb@storage$basen,
+    slots = slots,
+    cells = cells,
+    xlsx = list(file = basename(meta), md5 = unname(tools::md5sum(meta)))
+  )
+  if (file.exists(snapshot)) fb_backup_file(snapshot)
+  .json_write_file(doc, snapshot)
+  .cells_prune(cells_dir, cells)
+  if (file.exists(rds)) unlink(rds)
   invisible(c(meta = meta, snapshot = snapshot))
+}
+
+
+# the slots saved in <name>-meta.json: all but exprs (blocks) and storage (the
+# location); the transformations are rebuilt from the panel
+.fb_saved_slots <- c("pheno", "panel", "label", "histo", "options", "procs",
+                     "input", "output")
+
+.fb_encode_slots <- function(
+    fb
+) {
+  out <- list()
+  for (s in .fb_saved_slots) {
+    v <- methods::slot(fb, s)
+    if (s == "options") v[c("transforms", "revtransforms")] <- NULL
+    out[s] <- list(.json_encode(v, s))
+  }
+  out
+}
+
+
+# Read <name>-meta.json into the given (empty) flowBunch, which gives the
+# location. The transformations are rebuilt from the panel.
+.fb_read_json <- function(
+    fb,
+    file
+) {
+  doc <- .json_read_file(file)
+  if (!identical(doc$format, FB_JSON_FORMAT))
+    stop("'", file, "' is not the metadata of a flowBunch.", call. = FALSE)
+  if (as.integer(doc$version) > FB_JSON_VERSION)
+    stop("'", file, "' was written by a newer cytoElements (",
+         doc$cytoElements, "): update cytoElements.", call. = FALSE)
+  for (s in intersect(names(doc$slots), .fb_saved_slots)) {
+    v <- .json_decode(doc$slots[[s]])
+    if (!is.null(v)) methods::slot(fb, s) <- v
+  }
+  fb@options[c("transforms", "revtransforms")] <- list(NULL)
+  if (!is.null(doc$cells))
+    fb@exprs <- .cells_read(fb_file_path(fb, doc$cells$folder), doc$cells)
+  if (all(c("transf_method", "transf_params") %in% colnames(fb@panel)))
+    fb <- fb_tr_update_from_panel(fb)
+  xlsx <- doc$xlsx
+  if (!is.null(xlsx$md5)) {
+    path <- fb_file_path(fb, xlsx$file)
+    if (file.exists(path) && !identical(unname(tools::md5sum(path)), xlsx$md5))
+      warning("'", xlsx$file, "' was changed after the flowBunch was written: ",
+              "its edits are not in the flowBunch until they are imported ",
+              "(Edit flowBunch metadata).", call. = FALSE)
+  }
+  fb
 }
 
 
@@ -290,10 +381,21 @@ fb_read_meta <- function(
 fb_find_names <- function(
     dir
 ) {
-  suffix <- "-(meta\\.xlsx|flowBunch\\.rds|fcsBunch\\.RData)$"
+  suffix <- "-(meta\\.xlsx|meta\\.json|flowBunch\\.rds|fcsBunch\\.RData)$"
   files <- list.files(dir, pattern = suffix)
   files <- files[!grepl("^(~\\$|\\.)", files)]
   unique(sub(suffix, "", files))
+}
+
+
+# TRUE when the folder holds a snapshot of the flowBunch called name (json, or
+# the rds / RData of older versions).
+fb_has_snapshot <- function(
+    dir,
+    name
+) {
+  fmts <- c(FB_JSON_FMT, FB_RDS_FMT, FB_RDATA_FMT)
+  any(file.exists(file.path(dir, sprintf(fmts, name))))
 }
 
 
@@ -302,7 +404,7 @@ fb_has_files <- function(
     dir,
     name
 ) {
-  fmts <- c(FB_META_FMT, FB_RDS_FMT, FB_RDATA_FMT)
+  fmts <- c(FB_META_FMT, FB_JSON_FMT, FB_RDS_FMT, FB_RDATA_FMT)
   any(file.exists(file.path(dir, sprintf(fmts, name))))
 }
 
@@ -334,22 +436,26 @@ fb_locate <- function(
 }
 
 
-# Read the snapshot of a flowBunch: the rds, or the .RData of older versions.
-# The location (storage) is the one of the given flowBunch, whatever it was
-# when the snapshot was written, so a moved folder is found again.
+# Read the snapshot of a flowBunch: <name>-meta.json, or the rds or the .RData
+# of older versions. The location (storage) is the one of the given flowBunch,
+# whatever it was when the snapshot was written, so a moved folder is found
+# again.
 fb_read_snapshot <- function(
     fb
 ) {
+  json <- fb_file_name(fb, FB_JSON_FMT)
   rds <- fb_file_name(fb, FB_RDS_FMT)
   rdata <- fb_file_name(fb, FB_RDATA_FMT)
-  if (file.exists(rds)) {
+  if (file.exists(json)) {
+    snapshot <- .fb_read_json(fb, json)
+  } else if (file.exists(rds)) {
     snapshot <- readRDS(rds)
   } else if (file.exists(rdata)) {
     tmp_env <- new.env()
     load(rdata, envir = tmp_env)
     snapshot <- get("fb", envir = tmp_env)
   } else {
-    stop("No flowBunch snapshot ('", basename(rds), "') in ",
+    stop("No flowBunch snapshot ('", basename(json), "') in ",
          fb_file_path(fb))
   }
   assertClass(snapshot, "flowBunch")
@@ -363,14 +469,16 @@ fb_read_snapshot <- function(
 #'
 #' @description Create a flowBunch from one previously saved to disk. This
 #'   function reads the pheno and panel sheets by default. Alternatively, the
-#'   snapshot of the whole object (rds, or the RData of older versions) could
-#'   be used instead.
+#'   whole flowBunch (\code{<name>-meta.json} and its cells; or the rds, or the
+#'   RData, of older versions) could be used instead: this is what the plugins
+#'   do.
 #'
 #' @param project_name string, name of the flowBunch, the prefix of its files.
 #'   It can be omitted when the folder holds only one flowBunch.
 #' @param project_dir string, the folder of the flowBunch. For folders written
 #'   by older versions, the folder holding the "<name>" folder is accepted too.
-#' @param from string, either 'phenopanel' or 'rdata' (the snapshot).
+#' @param from string, either 'phenopanel' or 'rdata' (the whole flowBunch, see
+#'   \code{\link{fb_write}}; the name is kept from the rds snapshots).
 #' @param check_fcs logical, whether to warn about the FCS files of the pheno
 #'   table that cannot be found (see \code{\link{fb_resolve_fcs}}). Missing
 #'   files are not an error: the flowBunch may have been moved from the machine
@@ -440,10 +548,14 @@ fb_reload <- function(
 
 #' @title fb_copy
 #'
-#' @description Copy a flowBunch to another folder. The FCS files stay where
-#'   they are by default, and the file names of the copy become relative to its
-#'   folder. With \code{copy_fcs}, the FCS files are copied too, so that the
-#'   copy is self-contained.
+#' @description Copy a flowBunch to another folder: the whole flowBunch
+#'   (dictionary, analyses, history, options, and its cells when it holds
+#'   them), read from its snapshot (see \code{\link{fb_write}}); the folder of
+#'   the source is never written. The FCS files stay where they are by default,
+#'   and the file names of the copy become relative to its folder. With
+#'   \code{copy_fcs}, the FCS files are copied too, so that the copy is
+#'   self-contained. A folder holding an xlsx only (no snapshot) gives a copy
+#'   of its pheno and panel, with a warning.
 #'
 #' @param from string, folder of the flowBunch to copy.
 #' @param to string, folder of the copy. It is created when needed. It must not
@@ -454,7 +566,7 @@ fb_reload <- function(
 #'   files must have different names.
 #' @param overwrite logical, whether to replace a flowBunch of the same name
 #'   already in \code{to} (and the FCS files already in the folder of the
-#'   copies). The xlsx replaced is backed up.
+#'   copies). The xlsx and json replaced are backed up.
 #'
 #' @details The FCS files are found as in \code{\link{fb_resolve_fcs}}. The file
 #'   names of the copy are relative paths, except for files on another drive
@@ -478,7 +590,17 @@ fb_copy <- function(
   assertString(to)
   assertFlag(overwrite)
   copy_dir <- fcs_copy_dir(copy_fcs)
-  fb <- fb_open(project_dir = from, check_fcs = FALSE)
+  # the whole flowBunch (json, or the rds / RData of older versions); a folder
+  # with an xlsx only gives pheno and panel
+  where <- fb_locate(normalizePath(from, winslash = "/"))
+  if (fb_has_snapshot(where$dir, where$name)) {
+    fb <- fb_open(project_dir = from, from = "rdata", check_fcs = FALSE)
+  } else {
+    warning("No snapshot of the flowBunch in ", from, ": the copy has its ",
+            "pheno and panel only (no dictionary, analysis, history or ",
+            "cells).", call. = FALSE)
+    fb <- fb_open(project_dir = from, check_fcs = FALSE)
+  }
   name <- fb@storage$basen
   if (same_folder(from, to))
     stop("'to' is the folder of the flowBunch to copy: ", from, call. = FALSE)
@@ -520,7 +642,7 @@ fb_copy <- function(
   )
   fb@storage$dirn <- to_real
   fb@input$dirn <- to_real
-  written <- fb_write(fb, overwrite = TRUE)
+  written <- fb_write(fb, write_exprs = !is.null(fb@exprs), overwrite = TRUE)
   done <- TRUE
   invisible(written)
 }

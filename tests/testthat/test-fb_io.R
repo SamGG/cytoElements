@@ -11,11 +11,11 @@ test_that("the files sit directly in the folder, without a name subfolder", {
   written <- fb_write(fb)
   expect_setequal(
     list.files(dir),
-    c("demo-meta.xlsx", "demo-flowBunch.rds")
+    c("demo-meta.xlsx", "demo-meta.json")
   )
   expect_named(written, c("meta", "snapshot"))
   expect_equal(npath(unname(written)), npath(file.path(
-    dir, c("demo-meta.xlsx", "demo-flowBunch.rds")
+    dir, c("demo-meta.xlsx", "demo-meta.json")
   )))
   expect_equal(fb_file_path(fb), dir)
   expect_equal(fb_file_path(fb, "fcs"), file.path(dir, "fcs"))
@@ -86,7 +86,7 @@ test_that("the older layout (name subfolder, RData) is still read", {
   expect_equal(open_fb(project_dir = older)@storage$basen, "demo")
   # writing again upgrades the folder in place
   fb_write(b)
-  expect_true(file.exists(file.path(older, "demo-flowBunch.rds")))
+  expect_true(file.exists(file.path(older, "demo-meta.json")))
 })
 
 # ---- overwrite and backups -------------------------------------------------------
@@ -109,9 +109,12 @@ test_that("each write backs up the previous xlsx, even in the same second", {
   fb <- make_fb(dir)
   for (i in 1:5) fb_write(fb)
   backups <- list.files(file.path(dir, "backup"))
-  expect_length(backups, 4)               # the first write had nothing to back up
-  expect_length(unique(backups), 4)
+  # the first write had nothing to back up; the xlsx and the json each
+  expect_length(backups, 8)
+  expect_length(unique(backups), 8)
   expect_true(all(startsWith(backups, "demo-meta-")))
+  expect_equal(sum(endsWith(backups, ".xlsx")), 4)
+  expect_equal(sum(endsWith(backups, ".json")), 4)
 })
 
 test_that("only the last backups are kept", {
@@ -119,7 +122,9 @@ test_that("only the last backups are kept", {
   withr::local_options(cytoElements.backups = 3)
   fb <- make_fb(dir)
   for (i in 1:8) fb_write(fb)
-  expect_length(list.files(file.path(dir, "backup")), 3)
+  backups <- list.files(file.path(dir, "backup"))
+  expect_equal(sum(endsWith(backups, ".xlsx")), 3)   # kept for each file
+  expect_equal(sum(endsWith(backups, ".json")), 3)
 })
 
 test_that("backups can be switched off", {
@@ -161,7 +166,7 @@ test_that("a copy keeps working with file names relative to its folder", {
   dst <- file.path(new_dir(), "copy")
   fb_copy(src, dst)
   expect_true(file.exists(file.path(dst, "demo-meta.xlsx")))
-  expect_true(file.exists(file.path(dst, "demo-flowBunch.rds")))
+  expect_true(file.exists(file.path(dst, "demo-meta.json")))
   copy <- open_fb(project_dir = dst)
   expect_false(any(grepl("^([A-Za-z]:|/)", copy@pheno$file_name)))
   expect_equal(

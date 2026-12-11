@@ -18,7 +18,8 @@ It can be omitted when the folder holds only one flowBunch.}
 \item{project_dir}{string, the folder of the flowBunch. For folders written
 by older versions, the folder holding the "\if{html}{\out{<name>}}" folder is accepted too.}
 
-\item{from}{string, either 'phenopanel' or 'rdata' (the snapshot).}
+\item{from}{string, either 'phenopanel' or 'rdata' (the whole flowBunch, see
+\code{\link{fb_write}}; the name is kept from the rds snapshots).}
 
 \item{check_fcs}{logical, whether to warn about the FCS files of the pheno
 table that cannot be found (see \code{\link{fb_resolve_fcs}}). Missing
@@ -31,6 +32,7 @@ a flowBunch object.
 \description{
 Create a flowBunch from one previously saved to disk. This
 function reads the pheno and panel sheets by default. Alternatively, the
-snapshot of the whole object (rds, or the RData of older versions) could
-be used instead.
+whole flowBunch (\code{<name>-meta.json} and its cells; or the rds, or the
+RData, of older versions) could be used instead: this is what the plugins
+do.
 }

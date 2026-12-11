@@ -6,3 +6,4 @@ dev
 wip
 ^\.positai$
 ^\.claude$
+^tools$

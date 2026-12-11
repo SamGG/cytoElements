@@ -16,11 +16,26 @@ the folder; default to TRUE. When FALSE and files exist, nothing is
 written and a message tells it.}
 }
 \value{
-the paths of the written files (meta and snapshot), invisibly, or
-NULL when nothing was written.
+the paths of the written files (meta: the xlsx, snapshot: the json),
+invisibly, or NULL when nothing was written.
 }
 \description{
-Write the given flowBunch in its folder: the pheno and panel
-sheets (xlsx, previous version backed up) and a snapshot of the whole
-object (rds).
+Write the given flowBunch in its folder: the xlsx to edit
+(pheno and panel sheets, previous version backed up), the cells when
+asked (blocks in \code{<name>-cells/}), then \code{<name>-meta.json},
+which holds the flowBunch and is written last (previous version backed
+up).
+}
+\details{
+\code{<name>-meta.json} holds every slot but the cells and the
+storage, with their types, so that they read back as they were. The
+transformations (functions) are not saved: they are rebuilt from the panel
+when the flowBunch is read. A value that cannot be saved (a function in
+\code{procs}, an object of another class) stops the write and is named.
+The cells are saved in blocks: file_no and cell_no in int32, each analysis
+of \code{procs$analysis} in its own block, the other channels in float32;
+the code of a pheno column (\code{<column>_no}, written by the export) is
+not saved when it can be derived exactly from the pheno table and the
+dictionary, and is derived again on reading. A snapshot
+\code{<name>-flowBunch.rds} left by an older version is removed.
 }

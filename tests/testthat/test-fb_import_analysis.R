@@ -202,7 +202,12 @@ test_that("the cells and the analysis survive writing and opening", {
   suppressMessages(fb_write(fb, write_exprs = TRUE))
   back <- suppressMessages(
     fb_open(project_dir = d, from = "rdata", check_fcs = FALSE))
-  expect_equal(back@exprs, fb@exprs)
+  # every column reads back, the code of the condition (condition_no) too;
+  # the channels are saved in float32
+  expect_equal(colnames(back@exprs), colnames(fb@exprs))
+  expect_equal(back@exprs, fb@exprs, tolerance = 1e-6)
+  expect_identical(back@exprs$condition_no, fb@exprs$condition_no)
+  expect_identical(back@exprs$cell_no, fb@exprs$cell_no)
   expect_equal(back@procs$analysis, r$analysis)
   issues <- fb_check_consistency(back)
   expect_false(any(grepl("Channels of the cells", unlist(issues))))
