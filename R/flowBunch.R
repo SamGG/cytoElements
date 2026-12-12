@@ -56,6 +56,11 @@ setClassUnion("m_df_dt_null", c("matrix", "data.frame", "data.table", "NULL"))
 #' @slot histo .
 #' @slot options .
 #' @slot procs .
+#' @slot analysis {data.frame describing the channels of the cells that are
+#'   results of an analysis (dimension reductions, clusterings), one row per
+#'   channel; see \code{\link{fb_analysis}}.}
+#' @slot analysis_info {data.frame telling where each analysis comes from, one
+#'   row per analysis; see \code{\link{fb_analysis_info}}.}
 #' @slot input .
 #' @slot storage .
 #' @slot output .
@@ -113,6 +118,8 @@ setClass(
     histo = "list",
     options = "list",
     procs = "list",
+    analysis = "data.frame",
+    analysis_info = "data.frame",
     input = "list",
     storage = "list",
     output = "list"
@@ -140,6 +147,16 @@ setClass(
       revtransforms = NULL
     ),
     procs = NULL,
+    analysis = data.frame(
+      fcs_colname = character(0), name = character(0), type = character(0),
+      axis = integer(0), stringsAsFactors = FALSE
+    ),
+    analysis_info = data.frame(
+      name = character(0), type = character(0), step_id = character(0),
+      source = character(0), method = character(0), params = character(0),
+      markers = character(0), created_at = character(0), model = character(0),
+      nn = character(0), stringsAsFactors = FALSE
+    ),
     input = list(
       files = NULL,
       dirn = NULL,

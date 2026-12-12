@@ -28,7 +28,7 @@ split_fb <- function(dir = new_dir(env), env = parent.frame()) {
               "myeloid"),
     stringsAsFactors = FALSE
   )
-  fb@procs <- list(analysis = data.frame(
+  fb@analysis <- .analysis_normalize(data.frame(
     fcs_colname = c("UMAP_1", "UMAP_2", "FlowSOM"),
     name = c("UMAP", "UMAP", "FlowSOM"), type = c("dr", "dr", "cluster"),
     axis = c(1L, 2L, NA), stringsAsFactors = FALSE
@@ -324,8 +324,8 @@ test_that("cells and channels are checked", {
                "whole numbers")
   expect_error(split_it(fb, by = "file", file_channel = "nope"), "no channel")
   two <- fb
-  two@procs$analysis <- rbind(two@procs$analysis, data.frame(
-    fcs_colname = "Other", name = "Other", type = "cluster", axis = NA))
+  two@analysis <- rbind(fb_analysis(two), .analysis_normalize(data.frame(
+    fcs_colname = "Other", name = "Other", type = "cluster", axis = NA)))
   expect_error(split_it(two, by = "cluster", annotation = "cell type"),
                "Give the clustering channel.*FlowSOM, Other")
 })

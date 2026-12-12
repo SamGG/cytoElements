@@ -37,7 +37,7 @@ cells of the flowBunch.}
 \code{file_no} of pheno.}
 
 \item{cluster_channel}{string, the clustering channel; by default the only
-clustering described in \code{fb@procs$analysis}.}
+clustering described in the slot analysis (\code{\link{fb_analysis}}).}
 
 \item{annotation}{string, the annotation of the clustering that names the
 clusters, or NULL when it has one only.}
@@ -57,7 +57,7 @@ by default the name of the FCS file.}
 \item{fcs_colnames}{character, the channels to write; by default all of them.}
 
 \item{keep_analysis}{logical, write the channels of the analysis
-(dimension reductions, clusterings) described in \code{fb@procs$analysis};
+(dimension reductions, clusterings) described in the slot analysis (\code{\link{fb_analysis}});
 when FALSE they are left out, except the clustering channel when the cells
 are split by cluster.}
 

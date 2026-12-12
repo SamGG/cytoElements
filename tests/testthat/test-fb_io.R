@@ -192,15 +192,15 @@ test_that("the dictionary and the analysis are copied to their sheets", {
   fb_write(fb)
   file <- file.path(dir, "demo-meta.xlsx")
   expect_equal(
-    readxl::excel_sheets(file), c("pheno", "panel", "dictionary", "analysis")
+    readxl::excel_sheets(file), c("pheno", "panel", "dictionary", "analysis", "analysis_info")
   )
   dictionary <- as.data.frame(readxl::read_xlsx(file, sheet = "dictionary"))
   expect_equal(colnames(dictionary), c("pheno_col", "fcs_colname", "level", "label"))
   expect_equal(dictionary$label, fb@label$label)
   expect_equal(dictionary$pheno_col, fb@label$pheno_col)
   analysis <- as.data.frame(readxl::read_xlsx(file, sheet = "analysis"))
-  expect_equal(colnames(analysis), c("fcs_colname", "name", "type", "axis"))
-  expect_equal(analysis$fcs_colname, fb@procs$analysis$fcs_colname)
+  expect_equal(colnames(analysis), .analysis_columns)
+  expect_equal(analysis$fcs_colname, fb_analysis(fb)$fcs_colname)
   expect_equal(analysis$type, c("dr", "dr", "cluster"))
   expect_equal(analysis$axis, c(1, 2, NA))
 })
@@ -227,7 +227,7 @@ test_that("the copies are never read back, and are rewritten at each write", {
   back <- open_fb("demo", dir)
   expect_equal(back@pheno$sample_id, c("a", "b"))
   expect_null(back@label)                    # not read from the xlsx
-  expect_null(back@procs$analysis)
+  expect_equal(nrow(fb_analysis(back)), 0)
   fb_write(back)                             # a read-back flowBunch, no analysis
   expect_equal(readxl::excel_sheets(file), c("pheno", "panel"))
 })
@@ -239,5 +239,5 @@ test_that("the dictionary and analysis of the snapshot are kept", {
   # the snapshot written before the second write is still the source
   back <- open_fb("demo", dir, from = "rdata")
   expect_equal(back@label, fb@label)
-  expect_equal(back@procs$analysis, fb@procs$analysis)
+  expect_equal(fb_analysis(back), fb_analysis(fb))
 })

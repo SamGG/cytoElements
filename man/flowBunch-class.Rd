@@ -91,6 +91,13 @@ from the \acronym{FCS} keywords describing the parameters.}}
 
 \item{\code{procs}}{.}
 
+\item{\code{analysis}}{{data.frame describing the channels of the cells that are
+results of an analysis (dimension reductions, clusterings), one row per
+channel; see \code{\link{fb_analysis}}.}}
+
+\item{\code{analysis_info}}{{data.frame telling where each analysis comes from, one
+row per analysis; see \code{\link{fb_analysis_info}}.}}
+
 \item{\code{input}}{.}
 
 \item{\code{storage}}{.}

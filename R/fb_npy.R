@@ -6,18 +6,21 @@
 
 #' Write a vector or a matrix to a .npy file
 #'
-#' Doubles are written as float32 (little-endian), integers as int32. A matrix
+#' Doubles are written as float32 (little-endian; float64 with f8 = TRUE),
+#' integers as int32. A matrix
 #' is written in column order (fortran_order), as R holds it. The file is
 #' written aside then moved in place.
 #'
 #' @param x a double or integer vector, or a matrix of them. An integer NA is
 #'   refused (it would be read as -2147483648).
 #' @param file string, the path of the .npy file.
+#' @param f8 logical, write doubles as float64 (exact) rather than float32.
 #' @return file, invisibly.
 #' @noRd
 .npy_write <- function(
     x,
-    file
+    file,
+    f8 = FALSE
 ) {
   checkmate::assertString(file)
   if (!is.integer(x) && !is.double(x))
@@ -30,7 +33,8 @@
   shape <- if (length(dims) == 1) sprintf("(%d,)", dims) else
     sprintf("(%s)", paste(dims, collapse = ", "))
   header <- sprintf("{'descr': '%s', 'fortran_order': True, 'shape': %s, }",
-                    if (is.integer(x)) "<i4" else "<f4", shape)
+                    if (is.integer(x)) "<i4" else if (f8) "<f8" else "<f4",
+                    shape)
   # the magic, the version and the length take 10 bytes; the data starts at a
   # multiple of 64 and the header ends with a newline
   pad <- (64 - (10 + nchar(header) + 1) %% 64) %% 64
@@ -45,7 +49,8 @@
   writeBin(c(.npy_magic, as.raw(c(1, 0))), con)
   writeBin(nchar(header), con, size = 2, endian = "little")
   writeBin(charToRaw(header), con)
-  writeBin(as.vector(x), con, size = 4, endian = "little")
+  writeBin(as.vector(x), con, size = if (is.double(x) && f8) 8 else 4,
+           endian = "little")
   close(con)
   on.exit()
   if (!file.rename(tmp, file)) {

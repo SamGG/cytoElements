@@ -5,7 +5,7 @@
 #   key.npy              int32 n x k: file_no, cell_no (those present)
 #   integers.npy         int32: the other integer columns, when whole
 #   channels.npy         float32 n x p: the other columns (NaN for NA)
-#   analysis-<name>.npy  one per analysis of procs$analysis: a dimension
+#   analysis-<name>.npy  one per analysis of the slot analysis: a dimension
 #                        reduction (float32 n x 2, by axis) or a clustering
 #                        (int32 n x 1; float32 when its codes are not whole)
 #
@@ -123,7 +123,7 @@ FB_CELLS_FMT <- "%s-cells"
     used <- key
   }
 
-  analysis <- fb@procs$analysis
+  analysis <- fb_analysis(fb)
   if (is.data.frame(analysis) && nrow(analysis) &&
       all(c("fcs_colname", "name", "type") %in% colnames(analysis))) {
     for (nm in unique(as.character(analysis$name))) {

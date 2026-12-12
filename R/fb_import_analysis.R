@@ -251,8 +251,9 @@ fb_read_labels <- function(
 #'
 #'   The analysis channels are added to the cells (slot exprs), not to the
 #'   panel, which keeps describing the channels of the original FCS files. They
-#'   are described in \code{fb@procs$analysis} (fcs_colname, name, type "dr" or
-#'   "cluster", axis), and the labels of the clusters are added to the
+#'   are described in the slot analysis (\code{\link{fb_analysis}}), where
+#'   they come from in the slot analysis_info (\code{\link{fb_analysis_info}};
+#'   source "import"), and the labels of the clusters are added to the
 #'   dictionary (slot label). Save with \code{fb_write(fb, write_exprs = TRUE)}
 #'   to keep the cells.
 #'
@@ -268,6 +269,9 @@ fb_read_labels <- function(
 #'   \code{\link{fb_read_labels}}), or NULL.
 #' @param file_no_channel,cell_no_channel strings, the channels of the analyzed
 #'   file that hold file_no and cell_no.
+#' @param step_id string, the ID of the step that imports, saved with the
+#'   analyses; NULL for NA.
+#' @param method string, the software or method of the analysis; NULL for NA.
 #' @param verbose integer, verbosity level.
 #'
 #' @return a list: fb (the flowBunch with the cells, not saved), counts (one row
@@ -288,6 +292,8 @@ fb_import_analysis <- function(
     labels = NULL,
     file_no_channel = "file_no",
     cell_no_channel = "cell_no",
+    step_id = NULL,
+    method = NULL,
     verbose = 1
 ) {
   assertClass(fb, "flowBunch")
@@ -436,9 +442,18 @@ fb_import_analysis <- function(
   fb@exprs <- cells
   fb@options$transformed <- transformed
   fb@label <- dictionary
-  procs <- if (is.null(fb@procs)) list() else fb@procs
-  procs$analysis <- analysis
-  fb@procs <- procs
+  analysis <- .analysis_normalize(analysis)
+  fb@analysis <- analysis
+  first <- !duplicated(analysis$name)
+  fb@analysis_info <- do.call(rbind, c(
+    list(.analysis_info_empty()),
+    Map(function(nm, ty) {
+      .analysis_info_row(nm, ty, step_id = step_id, source = "import",
+                         method = method)
+    }, analysis$name[first], analysis$type[first])
+  ))
+  rownames(fb@analysis_info) <- NULL
+  if (is.list(fb@procs)) fb@procs$analysis <- NULL
   fb@histo <- c(fb@histo, list(
     "import_analysis", basename(analyzed_file), analysis$fcs_colname,
     sum(matched), n_unmatched

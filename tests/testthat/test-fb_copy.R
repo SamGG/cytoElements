@@ -150,14 +150,14 @@ test_that("the copy keeps the dictionary, analyses, history and cells", {
   expect_true(dir.exists(file.path(dst, "demo-cells")))
   copy <- suppressMessages(
     fb_open(project_dir = dst, from = "rdata", check_fcs = FALSE))
-  for (sl in c("label", "procs", "histo"))
+  for (sl in c("label", "procs", "analysis", "analysis_info", "histo"))
     expect_identical(methods::slot(copy, sl), methods::slot(s$fb, sl),
                      label = sl)
   expect_identical(copy@options$note, "kept")
   expect_equal(copy@exprs, s$fb@exprs, tolerance = 1e-6)
   expect_setequal(
     readxl::excel_sheets(file.path(dst, "demo-meta.xlsx")),
-    c("pheno", "panel", "dictionary", "analysis"))
+    c("pheno", "panel", "dictionary", "analysis", "analysis_info"))
 })
 
 test_that("a source saved as rds is copied as json and left untouched", {

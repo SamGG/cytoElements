@@ -235,9 +235,9 @@ test_that("an edited xlsx with the copies is restored without issue", {
   r <- suppressMessages(
     fb_meta_restore(fb, fb_file_name(fb, FB_META_FMT)))
   expect_equal(readxl::excel_sheets(fb_file_name(fb, FB_META_FMT)),
-               c("pheno", "panel", "dictionary", "analysis"))
+               c("pheno", "panel", "dictionary", "analysis", "analysis_info"))
   expect_true(r$ok)
   expect_equal(nrow(r$issues), 0)
   expect_equal(r$fb@label, fb@label)
-  expect_equal(r$fb@procs$analysis, fb@procs$analysis)
+  expect_equal(fb_analysis(r$fb), fb_analysis(fb))
 })

@@ -142,7 +142,7 @@
 #' @param file_channel string, the channel with the number of the file, the
 #'   \code{file_no} of pheno.
 #' @param cluster_channel string, the clustering channel; by default the only
-#'   clustering described in \code{fb@procs$analysis}.
+#'   clustering described in the slot analysis (\code{\link{fb_analysis}}).
 #' @param annotation string, the annotation of the clustering that names the
 #'   clusters, or NULL when it has one only.
 #' @param name_by string, how a cluster alone is named in a file name: "name",
@@ -155,7 +155,7 @@
 #'   by default the name of the FCS file.
 #' @param fcs_colnames character, the channels to write; by default all of them.
 #' @param keep_analysis logical, write the channels of the analysis
-#'   (dimension reductions, clusterings) described in \code{fb@procs$analysis};
+#'   (dimension reductions, clusterings) described in the slot analysis (\code{\link{fb_analysis}});
 #'   when FALSE they are left out, except the clustering channel when the cells
 #'   are split by cluster.
 #' @param name string, prefix of the names of the files that hold all the files.
@@ -235,7 +235,7 @@ fb_split_fcs <- function(
   channels <- colnames(mat)
   n <- nrow(mat)
   if (!n) stop("No cell to split.", call. = FALSE)
-  analysis <- fb@procs$analysis
+  analysis <- fb_analysis(fb)
   analysis_channels <- if (is.data.frame(analysis)) analysis$fcs_colname else
     character(0)
 

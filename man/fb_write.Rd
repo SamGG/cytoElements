@@ -33,9 +33,12 @@ transformations (functions) are not saved: they are rebuilt from the panel
 when the flowBunch is read. A value that cannot be saved (a function in
 \code{procs}, an object of another class) stops the write and is named.
 The cells are saved in blocks: file_no and cell_no in int32, each analysis
-of \code{procs$analysis} in its own block, the other channels in float32;
+of the slot analysis in its own block, the other channels in float32;
 the code of a pheno column (\code{<column>_no}, written by the export) is
 not saved when it can be derived exactly from the pheno table and the
-dictionary, and is derived again on reading. A snapshot
+dictionary, and is derived again on reading. The files of the analyses
+(models, nearest neighbors; see \code{\link{fb_analysis_info}}) are
+written in \code{<name>-models/}, copied from the folder the flowBunch was
+read from when needed; the files no analysis lists are removed. A snapshot
 \code{<name>-flowBunch.rds} left by an older version is removed.
 }

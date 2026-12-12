@@ -342,3 +342,89 @@ test_that("two groups never share a file name", {
   expect_error(export(y, by = "condition"),
                "same file name: (Ctrl, ctrl|ctrl, Ctrl)")
 })
+
+test_that("the cells are kept in the flowBunch, whatever the grouping", {
+  x <- fb_four()
+  res <- export(x, by = "all")
+  cells <- res$fb@exprs
+  expect_equal(names(cells), c("FSC-A", "CD3", "file_no", "cell_no"))
+  expect_equal(as.vector(table(cells$file_no)), c(100L, 200L, 300L, 400L))
+  expect_type(cells$file_no, "integer")
+  expect_false(res$fb@options$transformed)
+  # the same cells, in the same order, as the FCS file
+  m <- read_all(res$files)[[1]]
+  expect_equal(cells$cell_no, as.vector(m[, "cell_no"]))
+  expect_equal(cells$CD3, as.vector(m[, "CD3"]), tolerance = 1e-6)
+  # FSC-A is random in each set of synthetic files: CD3 tells the event
+  same <- c("CD3", "file_no", "cell_no")
+  for (by in c("file", "condition_batch")) {
+    y <- fb_four()
+    expect_equal(export(y, by = by)$fb@exprs[same], cells[same])
+  }
+  # and as the loader, for the same seed
+  fbl <- suppressMessages(fb_load_cells(
+    x$fb, sampling = "counts", counts_col = "plan", seed = 3L, verbose = 0))
+  expect_equal(fbl@exprs$cell_no, cells$cell_no)
+})
+
+test_that("without outdir the cells are only kept", {
+  x <- fb_four()
+  whole <- export(x, by = "all")$fb@exprs
+  y <- fb_four()
+  res <- suppressMessages(fb_export_fcs(
+    y$fb, "plan", NULL, by = "condition", seed = 3L, verbose = 0,
+    astrolabe_dir = file.path(dirname(y$out), "astro")
+  ))
+  expect_length(res$files, 0)
+  expect_length(res$astrolabe, 0)
+  expect_false(dir.exists(y$out))
+  expect_false(dir.exists(file.path(dirname(y$out), "astro")))
+  same <- c("CD3", "file_no", "cell_no")
+  expect_equal(res$fb@exprs[same], whole[same])
+  expect_true(all(is.na(res$manifest$output)))
+  expect_equal(res$manifest$obtained, c(100L, 200L, 300L, 400L))
+  # the file names are in the dictionary, no pheno column is appended
+  expect_equal(unique(res$dictionary$fcs_colname), "file_no")
+  # a grouping column that does not exist is not needed
+  z <- fb_four()
+  expect_silent(suppressMessages(fb_export_fcs(
+    z$fb, "plan", NULL, by = "batch", batch_col = "nope", seed = 3L,
+    verbose = 0
+  )))
+})
+
+test_that("transformed cells are kept transformed, and written with them", {
+  x <- fb_four()
+  x$fb@options$transforms <- list(CD3 = function(v) v / 10)
+  res <- export(x, by = "all", transform = TRUE)
+  cells <- res$fb@exprs
+  expect_true(res$fb@options$transformed)
+  expect_equal(cells$CD3, (cells$cell_no + 10000 * (cells$file_no - 1)) / 10,
+               tolerance = 1e-4)
+  m <- read_all(res$files)[[1]]
+  expect_equal(cells$CD3, as.vector(m[, "CD3"]), tolerance = 1e-6)
+})
+
+test_that("the analyses of the input are dropped, and the cells saved", {
+  x <- fb_four()
+  x$fb@exprs <- data.frame(
+    "FSC-A" = 1:3, CD3 = 1:3, file_no = 1L, cell_no = 1:3, check.names = FALSE
+  )
+  x$fb <- fb_add_reduction(x$fb, cbind(1:3, 3:1), "UMAP",
+                           channels = c("u1", "u2"))
+  res <- export(x, by = "all")
+  expect_equal(nrow(fb_analysis(res$fb)), 0)
+  expect_equal(nrow(fb_analysis_info(res$fb)), 0)
+  expect_equal(nrow(res$fb@exprs), 1000)
+  # written with the cells, read back the same
+  dir <- file.path(dirname(x$out), "saved")
+  dir.create(dir)
+  fb1 <- res$fb
+  fb1@storage$dirn <- dir
+  suppressMessages(fb_write(fb1, write_exprs = TRUE))
+  back <- suppressMessages(
+    fb_open(project_dir = dir, from = "rdata", check_fcs = FALSE))
+  expect_equal(back@exprs[c("file_no", "cell_no")],
+               fb1@exprs[c("file_no", "cell_no")], ignore_attr = TRUE)
+  expect_equal(back@exprs$CD3, fb1@exprs$CD3, tolerance = 1e-6)
+})

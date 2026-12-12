@@ -53,11 +53,12 @@ with_analysis <- function(fb) {
     label = c("T cells", "B cells", "lymphoid", "lymphoid"),
     stringsAsFactors = FALSE
   )
-  fb@procs <- list(analysis = data.frame(
+  fb@analysis <- .analysis_normalize(data.frame(
     fcs_colname = c("UMAP_1", "UMAP_2", "FlowSOM"),
     name = c("UMAP", "UMAP", "FlowSOM"),
     type = c("dr", "dr", "cluster"), axis = c(1L, 2L, NA),
     stringsAsFactors = FALSE
   ))
+  fb@analysis_info <- fb_analysis_info(fb)       # a row of NA per analysis
   fb
 }

@@ -66,7 +66,9 @@ test_that("every slot but the transformations reads back as written", {
   fb@procs$note <- list(when = as.Date("2026-12-11"), k = 15L)
   fb_write(fb, write_exprs = TRUE)
   back <- open_snapshot(dir)
-  for (s in c("pheno", "panel", "label", "histo", "procs", "input", "output"))
+  for (s in c("pheno", "panel", "label", "histo", "procs", "analysis",
+             "analysis_info", "input",
+             "output"))
     expect_identical(methods::slot(back, s), methods::slot(fb, s), label = s)
   strip <- function(o) o[setdiff(names(o), c("transforms", "revtransforms"))]
   expect_identical(strip(back@options), strip(fb@options))
@@ -114,7 +116,7 @@ test_that("without cells, no block folder; stale blocks are removed", {
   dir <- new_dir()
   fb <- fb_with_cells(dir)
   fb_write(fb, write_exprs = TRUE)
-  fb@procs$analysis <- fb@procs$analysis[fb@procs$analysis$name == "UMAP", ]
+  fb@analysis <- fb_analysis(fb, "UMAP")
   fb@exprs$FlowSOM <- NULL
   fb_write(fb, write_exprs = TRUE)
   blocks <- file.path(dir, "demo-cells")

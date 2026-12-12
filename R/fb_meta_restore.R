@@ -456,7 +456,7 @@ fb_check_consistency <- function(
                    if ("fcs_colname" %in% colnames(fb@label))
                      fb@label$fcs_colname,
                    # results of an analysis, see fb_import_analysis
-                   fb@procs$analysis$fcs_colname)
+                   fb_analysis(fb)$fcs_colname)
     unknown <- setdiff(colnames(cells), c(technical, panel$fcs_colname))
     if (length(unknown))
       add("other", paste0(

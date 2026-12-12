@@ -4,7 +4,18 @@
 \alias{fb_add_clustering}
 \title{fb_add_clustering}
 \usage{
-fb_add_clustering(fb, codes, name, labels = character(0), channel = NULL)
+fb_add_clustering(
+  fb,
+  codes,
+  name,
+  labels = character(0),
+  channel = NULL,
+  step_id = NULL,
+  source = NULL,
+  method = NULL,
+  params = NULL,
+  markers = NULL
+)
 }
 \arguments{
 \item{fb}{a flowBunch with its cells.}
@@ -17,6 +28,13 @@ fb_add_clustering(fb, codes, name, labels = character(0), channel = NULL)
 cluster without label is named by its number, the code 0 "unassigned".}
 
 \item{channel}{string, the channel to create; by default made from the name.}
+
+\item{step_id, source, method}{strings, where the clustering comes from (see
+\code{\link{fb_analysis_info}}); NULL for NA.}
+
+\item{params}{list (saved as JSON) or string, the parameters of the method.}
+
+\item{markers}{character, the channels the clustering was computed on.}
 }
 \value{
 the flowBunch (not saved: use fb_write with write_exprs = TRUE).
@@ -24,5 +42,7 @@ the flowBunch (not saved: use fb_write with write_exprs = TRUE).
 \description{
 Add a clustering to the cells of a flowBunch, as
 \code{\link{fb_import_analysis}} does: a channel of the cells, a row of
-\code{fb@procs$analysis} and the labels in the dictionary.
+the slot analysis (\code{\link{fb_analysis}}), a row of the slot
+analysis_info (\code{\link{fb_analysis_info}}) and the labels in the
+dictionary.
 }

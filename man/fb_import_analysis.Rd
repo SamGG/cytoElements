@@ -13,6 +13,8 @@ fb_import_analysis(
   labels = NULL,
   file_no_channel = "file_no",
   cell_no_channel = "cell_no",
+  step_id = NULL,
+  method = NULL,
   verbose = 1
 )
 }
@@ -35,6 +37,11 @@ for several annotations of a clustering, pheno_col (see
 
 \item{file_no_channel, cell_no_channel}{strings, the channels of the analyzed
 file that hold file_no and cell_no.}
+
+\item{step_id}{string, the ID of the step that imports, saved with the
+analyses; NULL for NA.}
+
+\item{method}{string, the software or method of the analysis; NULL for NA.}
 
 \item{verbose}{integer, verbosity level.}
 }
@@ -64,8 +71,9 @@ code 0 and the label "NA". A cluster without label is named by its number.
 
 The analysis channels are added to the cells (slot exprs), not to the
 panel, which keeps describing the channels of the original FCS files. They
-are described in \code{fb@procs$analysis} (fcs_colname, name, type "dr" or
-"cluster", axis), and the labels of the clusters are added to the
+are described in the slot analysis (\code{\link{fb_analysis}}), where
+they come from in the slot analysis_info (\code{\link{fb_analysis_info}};
+source "import"), and the labels of the clusters are added to the
 dictionary (slot label). Save with \code{fb_write(fb, write_exprs = TRUE)}
 to keep the cells.
 }

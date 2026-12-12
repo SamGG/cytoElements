@@ -177,11 +177,21 @@ fb_astrolabe_export <- function(
 #'
 #' @description Draw in each FCS file of a flowBunch the number of cells planned
 #'   in a pheno column (for instance made by \code{\link{fb_alloc_files}}),
-#'   compensate each file with its own matrix, and write the cells to FCS files:
-#'   a single file for all the cells, one file per batch, per condition, per
-#'   condition and batch, or one file per FCS file.
+#'   compensate each file with its own matrix, keep the cells in the flowBunch
+#'   and write them to FCS files: a single file for all the cells, one file per
+#'   batch, per condition, per condition and batch, or one file per FCS file.
+#'   With \code{outdir = NULL}, no FCS file is written: the cells are only kept
+#'   in the flowBunch.
 #'
-#' @details The files hold the channels of the panel, then file_no (the number
+#' @details The cells kept in the flowBunch (slot exprs) are the channels of the
+#'   panel, file_no and cell_no, in the order of the files of pheno, whatever
+#'   the grouping: the same seed gives the same cells. They are transformed when
+#'   \code{transform} is TRUE (and \code{options$transformed} says so). The
+#'   pheno columns are not appended to them: each cell is linked to its row of
+#'   pheno by file_no. The analyses of the flowBunch (slots analysis and
+#'   analysis_info) are dropped, as they describe other cells.
+#'
+#'   The files hold the channels of the panel, then file_no (the number
 #'   of the file in pheno, see \code{\link{fb_freeze_file_no}}), cell_no (the
 #'   row of the event in its original FCS file) and, for each pheno column of
 #'   \code{annotate}, a channel \code{<column>_no} with an integer code >= 0.
@@ -211,7 +221,9 @@ fb_astrolabe_export <- function(
 #' @param fb a flowBunch.
 #' @param counts_col string, the pheno column holding the number of cells to
 #'   draw in each file (whole numbers >= 0).
-#' @param outdir string, output folder for the FCS files.
+#' @param outdir string, output folder for the FCS files, or NULL to write no
+#'   FCS file (by, the columns of the grouping, exclude_empty, annotate and
+#'   astrolabe_dir are then not used).
 #' @param by string, how the cells are grouped in files: "all", "batch",
 #'   "condition", "condition_batch" (one file for each condition and batch that
 #'   have cells) or "file".
@@ -231,8 +243,10 @@ fb_astrolabe_export <- function(
 #' @param overwrite logical, replace files that exist.
 #' @param verbose integer, verbosity level.
 #'
-#' @return a list: fb (the flowBunch with file_no, the dictionary and the
-#'   history updated: it is not saved), files (paths written), manifest (one row
+#' @return a list: fb (the flowBunch with file_no, the cells, the dictionary
+#'   and the history updated: it is not saved; write it with
+#'   \code{fb_write(write_exprs = TRUE)} to keep the cells), files (paths
+#'   written), manifest (one row
 #'   per file of pheno; excluded says why a file with cells planned was left
 #'   out, and its planned count is then 0), dictionary, seed, astrolabe (paths
 #'   written).
@@ -260,7 +274,7 @@ fb_export_fcs <- function(
   assertClass(fb, "flowBunch")
   assertFlag(exclude_empty)
   assertString(counts_col)
-  assertString(outdir)
+  assertString(outdir, null.ok = TRUE)
   assertString(batch_col, null.ok = TRUE)
   assertString(condition_col, null.ok = TRUE)
   assertCharacter(annotate, null.ok = TRUE)
@@ -269,6 +283,14 @@ fb_export_fcs <- function(
   assertString(name, min.chars = 1)
   assertFlag(overwrite)
   by <- match.arg(by)
+  write_fcs <- !is.null(outdir)
+  if (!write_fcs) {
+    # the cells are only kept: no grouping, no channel appended
+    by <- "all"
+    exclude_empty <- FALSE
+    annotate <- character(0)
+    astrolabe_dir <- NULL
+  }
   if (missing(fcs_colnames)) fcs_colnames <- fb@panel$fcs_colname
   if (missing(seed)) {
     seed <- sample.int(2^15, 1)
@@ -278,6 +300,9 @@ fb_export_fcs <- function(
 
   # numbers of the files, and what to draw
   fb <- fb_freeze_file_no(fb, verbose = 0)
+  # the analyses describe the cells held before: they are dropped with them
+  dropped <- unique(fb_analysis(fb)$name)
+  if (length(dropped)) fb <- fb_drop_analysis(fb, dropped)
   pheno <- fb@pheno
   n_files <- nrow(pheno)
   counts <- .counts_from_pheno(fb, counts_col)
@@ -366,14 +391,17 @@ fb_export_fcs <- function(
          paste(group_label[first][twice %in% twice[duplicated(twice)]],
                collapse = ", "),
          call. = FALSE)
-  out_names <- if (by == "file") {
+  out_names <- if (!write_fcs) {
+    rep(NA_character_, length(groups))
+  } else if (by == "file") {
     paste0(stem[first], "_sampled.fcs")
   } else {
     paste0(name, "_", stem[first], ".fcs")
   }
-  out_paths <- file.path(outdir, out_names)
-  if (!overwrite && any(file.exists(out_paths)))
-    stop("File(s) exist: ", fb_first(basename(out_paths[file.exists(out_paths)])),
+  out_paths <- if (write_fcs) file.path(outdir, out_names) else out_names
+  exist <- write_fcs & file.exists(out_paths)
+  if (!overwrite && any(exist))
+    stop("File(s) exist: ", fb_first(basename(out_paths[exist])),
          call. = FALSE)
 
   # every planned file is found, and has the channels (nothing is written yet)
@@ -397,7 +425,7 @@ fb_export_fcs <- function(
   }
 
   # export, group by group
-  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+  if (write_fcs) dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   file_seeds <- .file_seeds(seed, max(pheno$file_no))
   manifest <- data.frame(
     file_no = pheno$file_no, file_name = pheno$file_name, group = group_label,
@@ -415,12 +443,14 @@ fb_export_fcs <- function(
   written <- character(0)
   done <- FALSE
   on.exit(if (!done) unlink(written), add = TRUE)
+  kept <- vector("list", n_files)        # the cells of each file, for exprs
   for (g in seq_along(groups)) {
     rows <- which(group_key == groups[g])
     parts <- vector("list", length(rows))
     for (k in seq_along(rows)) {
       i <- rows[k]
-      if (verbose) message(sprintf("reading FCS %s", basename(pheno$file_name[i])))
+      if (verbose)
+        message(sprintf("reading FCS %s", basename(pheno$file_name[i])))
       ff <- do.call("read.FCS", c(paths[i], read_options))
       manifest$events[i] <- nrow(ff)
       cell_idx <- .draw_events(
@@ -433,17 +463,19 @@ fb_export_fcs <- function(
       mat <- flowCore::exprs(comp$ff)[
         , get_channel_idx(fcs_colnames, comp$ff), drop = FALSE]
       colnames(mat) <- fcs_colnames
-      extra <- cbind(
-        file_no = pheno$file_no[i], cell_no = cell_idx,
-        do.call(cbind, lapply(codes, function(v) rep(v[i], length(cell_idx))))
-      )
-      parts[[k]] <- cbind(mat, extra)
+      # the transformations work value by value: per file as on the whole
+      if (transform) mat <- .transform_columns(fb, mat, fcs_colnames)
+      kept[[i]] <- cbind(mat, file_no = pheno$file_no[i], cell_no = cell_idx)
       manifest$obtained[i] <- length(cell_idx)
       manifest$output[i] <- out_names[g]
+      if (!write_fcs) next
+      parts[[k]] <- cbind(kept[[i]], do.call(
+        cbind, lapply(codes, function(v) rep(v[i], length(cell_idx)))
+      ))
     }
+    if (!write_fcs) next
     mat <- do.call(rbind, parts)
     rm(parts)
-    if (transform) mat <- .transform_columns(fb, mat, fcs_colnames)
     if (max(mat[, "cell_no"]) > 2^24)
       stop("An FCS file holds floating point numbers: the row of an event ",
            "cannot be written exactly beyond 16,777,216.", call. = FALSE)
@@ -454,10 +486,18 @@ fb_export_fcs <- function(
       message(sprintf("wrote %s (%d cells)", out_names[g], nrow(mat)))
   }
 
-  # the flowBunch, and the dictionary for Astrolabe
+  # the flowBunch with its cells (in the order of pheno, whatever the
+  # grouping), and the dictionary for Astrolabe
+  cells <- as.data.frame(do.call(rbind, kept))
+  cells$file_no <- as.integer(cells$file_no)
+  cells$cell_no <- as.integer(cells$cell_no)
+  rownames(cells) <- NULL
+  fb@exprs <- cells
+  fb@options$transformed <- transform
   fb@label <- dictionary
   fb@histo <- c(fb@histo, list(
-    "export_fcs", by, counts_col, seed, length(written), annotate
+    if (write_fcs) "export_fcs" else "sample_cells",
+    by, counts_col, seed, length(written), annotate
   ))
   astrolabe <- character(0)
   if (!is.null(astrolabe_dir))

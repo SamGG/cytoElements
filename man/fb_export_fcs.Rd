@@ -28,7 +28,9 @@ fb_export_fcs(
 \item{counts_col}{string, the pheno column holding the number of cells to
 draw in each file (whole numbers >= 0).}
 
-\item{outdir}{string, output folder for the FCS files.}
+\item{outdir}{string, output folder for the FCS files, or NULL to write no
+FCS file (by, the columns of the grouping, exclude_empty, annotate and
+astrolabe_dir are then not used).}
 
 \item{by}{string, how the cells are grouped in files: "all", "batch",
 "condition", "condition_batch" (one file for each condition and batch that
@@ -60,8 +62,10 @@ channel (see \code{\link{fb_astrolabe_export}}), or NULL for none.}
 column of the grouping.}
 }
 \value{
-a list: fb (the flowBunch with file_no, the dictionary and the
-history updated: it is not saved), files (paths written), manifest (one row
+a list: fb (the flowBunch with file_no, the cells, the dictionary
+and the history updated: it is not saved; write it with
+\code{fb_write(write_exprs = TRUE)} to keep the cells), files (paths
+written), manifest (one row
 per file of pheno; excluded says why a file with cells planned was left
 out, and its planned count is then 0), dictionary, seed, astrolabe (paths
 written).
@@ -69,11 +73,21 @@ written).
 \description{
 Draw in each FCS file of a flowBunch the number of cells planned
 in a pheno column (for instance made by \code{\link{fb_alloc_files}}),
-compensate each file with its own matrix, and write the cells to FCS files:
-a single file for all the cells, one file per batch, per condition, per
-condition and batch, or one file per FCS file.
+compensate each file with its own matrix, keep the cells in the flowBunch
+and write them to FCS files: a single file for all the cells, one file per
+batch, per condition, per condition and batch, or one file per FCS file.
+With \code{outdir = NULL}, no FCS file is written: the cells are only kept
+in the flowBunch.
 }
 \details{
+The cells kept in the flowBunch (slot exprs) are the channels of the
+panel, file_no and cell_no, in the order of the files of pheno, whatever
+the grouping: the same seed gives the same cells. They are transformed when
+\code{transform} is TRUE (and \code{options$transformed} says so). The
+pheno columns are not appended to them: each cell is linked to its row of
+pheno by file_no. The analyses of the flowBunch (slots analysis and
+analysis_info) are dropped, as they describe other cells.
+
 The files hold the channels of the panel, then file_no (the number
 of the file in pheno, see \code{\link{fb_freeze_file_no}}), cell_no (the
 row of the event in its original FCS file) and, for each pheno column of

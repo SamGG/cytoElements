@@ -50,5 +50,6 @@ Suggests:
     ggcyto,
     circlize,
     RColorBrewer,
-    RcppHNSW
+    RcppHNSW,
+    uwot
 VignetteBuilder: knitr

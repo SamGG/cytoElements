@@ -57,7 +57,7 @@ test_that("cells are matched by file_no and cell_no, whatever their order", {
   expect_equal(x$file_no, rep(1:2, c(30, 20)))
   expect_false(anyDuplicated(colnames(x)) > 0)
   expect_equal(r$analysis$type, c("dr", "dr", "cluster"))
-  expect_equal(r$fb@procs$analysis, r$analysis)
+  expect_equal(fb_analysis(r$fb), r$analysis)
   expect_equal(r$fb@panel, a$fb@panel)
   expect_equal(r$dictionary$label[r$dictionary$fcs_colname == "leiden"],
                c("1", "2", "3"))
@@ -208,7 +208,7 @@ test_that("the cells and the analysis survive writing and opening", {
   expect_equal(back@exprs, fb@exprs, tolerance = 1e-6)
   expect_identical(back@exprs$condition_no, fb@exprs$condition_no)
   expect_identical(back@exprs$cell_no, fb@exprs$cell_no)
-  expect_equal(back@procs$analysis, r$analysis)
+  expect_equal(fb_analysis(back), r$analysis)
   issues <- fb_check_consistency(back)
   expect_false(any(grepl("Channels of the cells", unlist(issues))))
 })

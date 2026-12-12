@@ -23,7 +23,7 @@ FB_JSON_FMT <- "%s-meta.json"
 FB_RDS_FMT <- "%s-flowBunch.rds"     # older snapshot, read only
 FB_RDATA_FMT <- "%s-fcsBunch.RData"  # legacy snapshot, read only
 FB_JSON_FORMAT <- "cytoElements flowBunch"
-FB_JSON_VERSION <- 1L
+FB_JSON_VERSION <- 2L   # 2: slots analysis, analysis_info (1: procs$analysis)
 
 
 #' @title fb_file_path
@@ -142,12 +142,10 @@ fb_backup_file <- function(
   sheets <- list()
   dictionary <- .label_table(fb)
   if (nrow(dictionary)) sheets$dictionary <- dictionary
-  analysis <- fb@procs$analysis
-  if (is.data.frame(analysis) && nrow(analysis)) {
-    columns <- c("fcs_colname", "name", "type", "axis")
-    analysis <- as.data.frame(analysis)
-    analysis[setdiff(columns, colnames(analysis))] <- NA
-    sheets$analysis <- analysis[columns]
+  analysis <- fb_analysis(fb)
+  if (nrow(analysis)) {
+    sheets$analysis <- analysis
+    sheets$analysis_info <- fb_analysis_info(fb)
   }
   sheets
 }
@@ -161,19 +159,21 @@ fb_backup_file <- function(
 #'   another program) holds the existing file, the function stops and the
 #'   existing file is untouched.
 #'
-#' @details Two more sheets are written when they have rows, so that programs
+#' @details Other sheets are written when they have rows, so that programs
 #'   that cannot read the snapshot can tell the codes of the cells:
 #'   \itemize{
 #'     \item "dictionary": the dictionary of the flowBunch (slot label), with the
 #'       columns pheno_col, fcs_colname, level and label. For a clustering,
 #'       pheno_col is the name of the annotation (empty when it has none); for
 #'       the codes of a pheno column, the column.
-#'     \item "analysis": the results of an analysis, see
-#'       \code{\link{fb_import_analysis}} (slot procs, element analysis), with
-#'       the columns fcs_colname (the channel of the cells), name (of the
-#'       analysis, unique), type ("dr" for a dimension reduction, "cluster")
-#'       and axis (1 or 2 for the two channels of a dimension reduction,
-#'       empty for a clustering).
+#'     \item "analysis": the results of an analysis (slot analysis, see
+#'       \code{\link{fb_analysis}}), with the columns fcs_colname (the channel
+#'       of the cells), name (of the analysis, unique), type ("dr" for a
+#'       dimension reduction, "cluster"), axis (1 or 2 for the two channels of
+#'       a dimension reduction, empty for a clustering).
+#'     \item "analysis_info": where each analysis comes from (slot
+#'       analysis_info, see \code{\link{fb_analysis_info}}): name, type,
+#'       step_id, source, method, params, markers, created_at.
 #'   }
 #'   They are copies: the snapshot stays the source of truth, they are
 #'   rewritten at each write and never read back by
@@ -229,10 +229,13 @@ fb_write_meta <- function(
 #'   when the flowBunch is read. A value that cannot be saved (a function in
 #'   \code{procs}, an object of another class) stops the write and is named.
 #'   The cells are saved in blocks: file_no and cell_no in int32, each analysis
-#'   of \code{procs$analysis} in its own block, the other channels in float32;
+#'   of the slot analysis in its own block, the other channels in float32;
 #'   the code of a pheno column (\code{<column>_no}, written by the export) is
 #'   not saved when it can be derived exactly from the pheno table and the
-#'   dictionary, and is derived again on reading. A snapshot
+#'   dictionary, and is derived again on reading. The files of the analyses
+#'   (models, nearest neighbors; see \code{\link{fb_analysis_info}}) are
+#'   written in \code{<name>-models/}, copied from the folder the flowBunch was
+#'   read from when needed; the files no analysis lists are removed. A snapshot
 #'   \code{<name>-flowBunch.rds} left by an older version is removed.
 #'
 #' @param fb flowBunch
@@ -265,9 +268,11 @@ fb_write <- function(
   # encode first: a value that cannot be saved stops before anything is written
   slots <- .fb_encode_slots(fb)
   layout <- if (write_exprs && !is.null(fb@exprs)) .cells_blocks(fb)
+  models <- .models_plan(fb)
   fb_write_meta(fb, file = meta, backup = TRUE)
   cells_dir <- fb_file_name(fb, FB_CELLS_FMT)
   cells <- if (!is.null(layout)) .cells_write(layout, cells_dir)
+  .models_write(fb, models)
   doc <- list(
     format = FB_JSON_FORMAT, version = FB_JSON_VERSION,
     written_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
@@ -282,6 +287,7 @@ fb_write <- function(
   if (file.exists(snapshot)) fb_backup_file(snapshot)
   .json_write_file(doc, snapshot)
   .cells_prune(cells_dir, cells)
+  .models_prune(fb, models)
   if (file.exists(rds)) unlink(rds)
   invisible(c(meta = meta, snapshot = snapshot))
 }
@@ -290,7 +296,7 @@ fb_write <- function(
 # the slots saved in <name>-meta.json: all but exprs (blocks) and storage (the
 # location); the transformations are rebuilt from the panel
 .fb_saved_slots <- c("pheno", "panel", "label", "histo", "options", "procs",
-                     "input", "output")
+                     "analysis", "analysis_info", "input", "output")
 
 .fb_encode_slots <- function(
     fb
@@ -459,8 +465,12 @@ fb_read_snapshot <- function(
          fb_file_path(fb))
   }
   assertClass(snapshot, "flowBunch")
+  snapshot <- .fb_upgrade(snapshot)
   snapshot@storage$basen <- fb@storage$basen
   snapshot@storage$dirn <- fb@storage$dirn
+  # the folder read: the files of the analyses are copied from there when the
+  # flowBunch is written elsewhere
+  snapshot@storage$read_dirn <- normalizePath(fb_file_path(fb), "/")
   snapshot
 }
 

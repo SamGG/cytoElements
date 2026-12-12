@@ -30,6 +30,6 @@ The markers are the channels of the panel told by
 \code{\link{which_is_marker}} that the cells hold, named by their antigen.
 Their limits are the display limits of the panel (\code{x_min},
 \code{x_max}) when set. The clusterings and the dimension reductions are
-those described in \code{fb@procs$analysis}; the labels of a clustering
+those described in the slot analysis; the labels of a clustering
 are those of its first annotation. Cells without cluster have the code 0.
 }

@@ -21,7 +21,7 @@ refine_fb <- function(n = 50) {
     check.names = FALSE
   )
   fb@options$transformed <- FALSE
-  fb@procs$analysis <- data.frame(
+  fb@analysis <- data.frame(
     fcs_colname = c("U1", "U2", "cl"), name = c("UMAP", "UMAP", "FlowSOM"),
     type = c("dr", "dr", "cluster"), axis = c(1L, 2L, NA),
     stringsAsFactors = FALSE
@@ -97,7 +97,7 @@ test_that("fb_refine_export refuses what cluster_refine cannot use", {
   no_cells@exprs <- fb@exprs[0, ]
   expect_error(fb_refine_export(no_cells, d), "no cells")
   no_cluster <- fb
-  no_cluster@procs$analysis <- fb@procs$analysis[1:2, ]
+  no_cluster@analysis <- fb_analysis(fb)[1:2, ]
   expect_error(fb_refine_export(no_cluster, d), "no clustering")
   missing <- fb
   missing@exprs$Nd142[4] <- NA
@@ -142,7 +142,7 @@ test_that("fb_add_clustering adds a channel, an analysis and labels", {
   fb2 <- fb_add_clustering(fb, codes, "FlowSOM refined",
                            labels = c("1" = "T cells"))
   expect_identical(fb2@exprs[["FlowSOM refined"]], codes)
-  a <- fb2@procs$analysis
+  a <- fb_analysis(fb2)
   expect_identical(a[4, "name"], "FlowSOM refined")
   expect_identical(a[4, "type"], "cluster")
   lab <- fb2@label[fb2@label$fcs_colname == "FlowSOM refined", ]

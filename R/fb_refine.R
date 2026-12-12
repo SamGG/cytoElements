@@ -28,6 +28,19 @@
 }
 
 
+# the markers of the panel (fcs_colname) told by which_is_marker on the
+# antigens (the channel name when the antigen is empty)
+.default_markers <- function(
+    fb
+) {
+  panel <- fb@panel
+  antigen <- as.character(panel$antigen)
+  empty <- is.na(antigen) | !nzchar(antigen)
+  antigen[empty] <- panel$fcs_colname[empty]
+  panel$fcs_colname[which_is_marker(antigen)]
+}
+
+
 # the limits of the plots of a channel: the display limits of the panel when
 # they are set, else the 0.1 % and 99.9 % quantiles widened by 5 %
 .refine_limits <- function(
@@ -70,7 +83,7 @@
 #'   \code{\link{which_is_marker}} that the cells hold, named by their antigen.
 #'   Their limits are the display limits of the panel (\code{x_min},
 #'   \code{x_max}) when set. The clusterings and the dimension reductions are
-#'   those described in \code{fb@procs$analysis}; the labels of a clustering
+#'   those described in the slot analysis; the labels of a clustering
 #'   are those of its first annotation. Cells without cluster have the code 0.
 #'
 #' @param fb a flowBunch with its cells (slot exprs).
@@ -97,20 +110,14 @@ fb_refine_export <- function(
   if (is.null(cells) || !nrow(cells))
     stop("The flowBunch holds no cells: open one saved with its cells, such ",
          "as the result of an import of analysis results.", call. = FALSE)
-  analysis <- fb@procs$analysis
-  if (is.null(analysis) || !any(analysis$type == "cluster"))
+  analysis <- fb_analysis(fb)
+  if (!any(analysis$type == "cluster"))
     stop("The flowBunch has no clustering.", call. = FALSE)
   clusters <- analysis[analysis$type == "cluster", , drop = FALSE]
   reductions <- analysis[analysis$type == "dr", , drop = FALSE]
 
   panel <- fb@panel
-  if (is.null(markers)) {
-    antigen <- as.character(panel$antigen)
-    antigen[is.na(antigen) | !nzchar(antigen)] <-
-      panel$fcs_colname[is.na(antigen) | !nzchar(antigen)]
-    rows <- which_is_marker(antigen)
-    markers <- panel$fcs_colname[rows]
-  }
+  if (is.null(markers)) markers <- .default_markers(fb)
   markers <- setdiff(intersect(markers, colnames(cells)), analysis$fcs_colname)
   if (!length(markers))
     stop("No marker of the panel among the channels of the cells.",
@@ -231,7 +238,9 @@ fb_refine_result <- function(
 #'
 #' @description Add a clustering to the cells of a flowBunch, as
 #'   \code{\link{fb_import_analysis}} does: a channel of the cells, a row of
-#'   \code{fb@procs$analysis} and the labels in the dictionary.
+#'   the slot analysis (\code{\link{fb_analysis}}), a row of the slot
+#'   analysis_info (\code{\link{fb_analysis_info}}) and the labels in the
+#'   dictionary.
 #'
 #' @param fb a flowBunch with its cells.
 #' @param codes integer, the cluster of each cell (0 = no cluster).
@@ -239,6 +248,10 @@ fb_refine_result <- function(
 #' @param labels named character, labels of the codes (names = codes); a
 #'   cluster without label is named by its number, the code 0 "unassigned".
 #' @param channel string, the channel to create; by default made from the name.
+#' @param step_id,source,method strings, where the clustering comes from (see
+#'   \code{\link{fb_analysis_info}}); NULL for NA.
+#' @param params list (saved as JSON) or string, the parameters of the method.
+#' @param markers character, the channels the clustering was computed on.
 #'
 #' @return the flowBunch (not saved: use fb_write with write_exprs = TRUE).
 #' @importFrom checkmate assertClass assertIntegerish assertString
@@ -249,34 +262,31 @@ fb_add_clustering <- function(
     codes,
     name,
     labels = character(0),
-    channel = NULL
+    channel = NULL,
+    step_id = NULL,
+    source = NULL,
+    method = NULL,
+    params = NULL,
+    markers = NULL
 ) {
   assertClass(fb, "flowBunch")
   assertString(name, min.chars = 1)
-  if (is.null(fb@exprs) || !nrow(fb@exprs))
-    stop("The flowBunch holds no cells.", call. = FALSE)
+  .check_new_analysis(fb, name)
   assertIntegerish(codes, lower = 0, any.missing = FALSE,
                    len = nrow(fb@exprs))
-  analysis <- fb@procs$analysis
-  if (is.null(analysis))
-    analysis <- data.frame(fcs_colname = character(0), name = character(0),
-                           type = character(0), axis = integer(0),
-                           stringsAsFactors = FALSE)
-  if (name %in% analysis$name)
-    stop("An analysis is already named '", name, "'.", call. = FALSE)
   if (is.null(channel))
     channel <- make.unique(c(colnames(fb@exprs), name), sep = "_")[
       ncol(fb@exprs) + 1]
   assertString(channel, min.chars = 1)
-  if (channel %in% colnames(fb@exprs))
-    stop("The cells already have a channel '", channel, "'.", call. = FALSE)
+  .check_new_channels(fb, channel)
 
   codes <- as.integer(codes)
   fb@exprs[[channel]] <- codes
-  analysis <- rbind(analysis, data.frame(
-    fcs_colname = channel, name = name, type = "cluster", axis = NA_integer_,
-    stringsAsFactors = FALSE
-  ))
+  fb <- .add_analysis(
+    fb, .analysis_rows(channel, name, "cluster", NA_integer_),
+    .analysis_info_row(name, "cluster", step_id, source, method, params,
+                       markers)
+  )
   levels <- sort(unique(codes))
   label <- unname(as.character(labels[as.character(levels)]))
   missing_label <- is.na(label) | !nzchar(label)
@@ -286,9 +296,6 @@ fb_add_clustering <- function(
     pheno_col = NA_character_, fcs_colname = channel, level = levels,
     label = label, stringsAsFactors = FALSE
   ))
-  procs <- if (is.null(fb@procs)) list() else fb@procs
-  procs$analysis <- analysis
-  fb@procs <- procs
   fb@histo <- c(fb@histo, list("add_clustering", name, channel,
                                sum(levels > 0L)))
   fb

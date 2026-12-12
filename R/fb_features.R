@@ -135,7 +135,7 @@ fb_features <- function(
   channels <- colnames(mat)
 
   # the clustering
-  analysis <- fb@procs$analysis
+  analysis <- fb_analysis(fb)
   if (is.null(cluster_channel)) {
     found <- if (is.data.frame(analysis))
       analysis$fcs_colname[analysis$type %in% "cluster"] else character(0)

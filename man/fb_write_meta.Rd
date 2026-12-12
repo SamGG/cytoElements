@@ -26,19 +26,21 @@ another program) holds the existing file, the function stops and the
 existing file is untouched.
 }
 \details{
-Two more sheets are written when they have rows, so that programs
+Other sheets are written when they have rows, so that programs
 that cannot read the snapshot can tell the codes of the cells:
 \itemize{
 \item "dictionary": the dictionary of the flowBunch (slot label), with the
 columns pheno_col, fcs_colname, level and label. For a clustering,
 pheno_col is the name of the annotation (empty when it has none); for
 the codes of a pheno column, the column.
-\item "analysis": the results of an analysis, see
-\code{\link{fb_import_analysis}} (slot procs, element analysis), with
-the columns fcs_colname (the channel of the cells), name (of the
-analysis, unique), type ("dr" for a dimension reduction, "cluster")
-and axis (1 or 2 for the two channels of a dimension reduction,
-empty for a clustering).
+\item "analysis": the results of an analysis (slot analysis, see
+\code{\link{fb_analysis}}), with the columns fcs_colname (the channel
+of the cells), name (of the analysis, unique), type ("dr" for a
+dimension reduction, "cluster"), axis (1 or 2 for the two channels of
+a dimension reduction, empty for a clustering).
+\item "analysis_info": where each analysis comes from (slot
+analysis_info, see \code{\link{fb_analysis_info}}): name, type,
+step_id, source, method, params, markers, created_at.
 }
 They are copies: the snapshot stays the source of truth, they are
 rewritten at each write and never read back by

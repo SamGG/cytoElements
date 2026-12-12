@@ -24,7 +24,7 @@ feat_fb <- function(dir = new_dir(env), env = parent.frame()) {
     pheno_col = "type", fcs_colname = "Clus", level = 0:2,
     label = c("unassigned", "T cells", "B cells"), stringsAsFactors = FALSE
   )
-  fb@procs <- list(analysis = data.frame(
+  fb@analysis <- .analysis_normalize(data.frame(
     fcs_colname = "Clus", name = "Clus", type = "cluster", axis = NA_integer_,
     stringsAsFactors = FALSE
   ))
@@ -182,10 +182,10 @@ test_that("two markers with the same name get their channel", {
 test_that("the clustering is found when it is the only one", {
   fb <- feat_fb()
   expect_equal(fb_features(fb, lineage = "B1-A")$count$cluster, 0:2)
-  fb@procs$analysis <- rbind(
-    fb@procs$analysis,
-    data.frame(fcs_colname = "R1-A", name = "other", type = "cluster",
-               axis = NA_integer_)
+  fb@analysis <- rbind(
+    fb_analysis(fb),
+    .analysis_normalize(data.frame(fcs_colname = "R1-A", name = "other",
+                                   type = "cluster", axis = NA_integer_))
   )
   expect_error(fb_features(fb, lineage = "B1-A"), "Give the clustering channel")
   expect_equal(fb_features(fb, "Clus", lineage = "B1-A")$count$cluster, 0:2)
