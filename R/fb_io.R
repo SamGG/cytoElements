@@ -145,9 +145,27 @@ fb_backup_file <- function(
   analysis <- fb_analysis(fb)
   if (nrow(analysis)) {
     sheets$analysis <- analysis
-    sheets$analysis_info <- fb_analysis_info(fb)
+    sheets$analysis_info <- .xlsx_cell_texts(fb_analysis_info(fb))
   }
   sheets
+}
+
+# Excel holds at most 32767 characters in a cell: a longer text (the params of
+# a large analysis) is cut, with a note; the json keeps the whole text.
+XLSX_MAX_CHARS <- 32767L
+.xlsx_cell_texts <- function(
+    df
+) {
+  note <- " ... [cut: the whole text is in the json of the flowBunch]"
+  for (col in names(df)) {
+    v <- df[[col]]
+    if (!is.character(v)) next
+    long <- !is.na(v) & nchar(v) > XLSX_MAX_CHARS
+    if (any(long))
+      df[[col]][long] <- paste0(
+        substr(v[long], 1, XLSX_MAX_CHARS - nchar(note)), note)
+  }
+  df
 }
 
 

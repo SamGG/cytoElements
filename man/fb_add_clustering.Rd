@@ -14,7 +14,9 @@ fb_add_clustering(
   source = NULL,
   method = NULL,
   params = NULL,
-  markers = NULL
+  markers = NULL,
+  colours = NULL,
+  tree = NULL
 )
 }
 \arguments{
@@ -35,6 +37,15 @@ cluster without label is named by its number, the code 0 "unassigned".}
 \item{params}{list (saved as JSON) or string, the parameters of the method.}
 
 \item{markers}{character, the channels the clustering was computed on.}
+
+\item{colours}{named character, a colour of each cluster ("#rrggbb", names =
+codes, code 0 for the unassigned cells), e.g. those of
+\code{\link{fb_refine_result}}; kept in the params, read back with
+\code{\link{fb_cluster_colours}}.}
+
+\item{tree}{list, the minimum spanning tree of the clusters as
+\code{\link{fb_refine_result}} returns it; kept in the params, read back
+with \code{\link{fb_cluster_tree}}.}
 }
 \value{
 the flowBunch (not saved: use fb_write with write_exprs = TRUE).

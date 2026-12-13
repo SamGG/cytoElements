@@ -20,6 +20,7 @@ RoxygenNote: 7.3.3
 biocViews: FlowCytometry, SingleCell, Infrastructure, DataImport
 Imports:
     grDevices,
+    graphics,
     jsonlite,
     stats,
     methods,
@@ -51,5 +52,9 @@ Suggests:
     circlize,
     RColorBrewer,
     RcppHNSW,
-    uwot
+    uwot,
+    igraph,
+    bluster,
+    BiocNeighbors (>= 2.0.0),
+    pheatmap
 VignetteBuilder: knitr

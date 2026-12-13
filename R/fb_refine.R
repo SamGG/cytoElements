@@ -7,40 +7,6 @@
 .refine_max_code <- 32767L
 
 
-# the transformed values of some channels of the cells, as a matrix
-.refine_values <- function(
-    fb,
-    channels
-) {
-  x <- as.data.frame(fb@exprs[, channels, drop = FALSE])
-  if (!isTRUE(fb@options$transformed)) {
-    transforms <- fb@options$transforms
-    if (is.null(transforms) && "transf_method" %in% colnames(fb@panel))
-      transforms <- fb_tr_update_from_panel(fb)@options$transforms
-    if (is.null(transforms))
-      stop("The cells are not transformed and the flowBunch has no ",
-           "transformation: set one first.", call. = FALSE)
-    x <- .fb_apply_funs(x, transforms)
-  }
-  x <- as.matrix(x)
-  storage.mode(x) <- "double"
-  x
-}
-
-
-# the markers of the panel (fcs_colname) told by which_is_marker on the
-# antigens (the channel name when the antigen is empty)
-.default_markers <- function(
-    fb
-) {
-  panel <- fb@panel
-  antigen <- as.character(panel$antigen)
-  empty <- is.na(antigen) | !nzchar(antigen)
-  antigen[empty] <- panel$fcs_colname[empty]
-  panel$fcs_colname[which_is_marker(antigen)]
-}
-
-
 # the limits of the plots of a channel: the display limits of the panel when
 # they are set, else the 0.1 % and 99.9 % quantiles widened by 5 %
 .refine_limits <- function(
@@ -117,7 +83,7 @@ fb_refine_export <- function(
   reductions <- analysis[analysis$type == "dr", , drop = FALSE]
 
   panel <- fb@panel
-  if (is.null(markers)) markers <- .default_markers(fb)
+  if (is.null(markers)) markers <- fb_default_markers(fb)
   markers <- setdiff(intersect(markers, colnames(cells)), analysis$fcs_colname)
   if (!length(markers))
     stop("No marker of the panel among the channels of the cells.",
@@ -131,7 +97,7 @@ fb_refine_export <- function(
 
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   n <- nrow(cells)
-  x <- .refine_values(fb, markers)
+  x <- fb_marker_values(fb, markers)
   bad <- colnames(x)[colSums(!is.finite(x)) > 0]
   if (length(bad))
     stop("Missing or infinite values in: ", fb_first(bad, n = 10),
@@ -202,7 +168,11 @@ fb_refine_export <- function(
 #'
 #' @return a list: status ("applied" or "cancelled") and, when applied, codes
 #'   (integer, one per cell), source (the clustering it started from), labels
-#'   (named character, names = codes), history (character) and settings.
+#'   (named character, names = codes), history (character), settings, colours
+#'   (named character "#rrggbb", names = codes, code 0 included; NULL when the
+#'   browser did not give them) and tree (the minimum spanning tree of the
+#'   clusters: a list of markers, scaling, nodes (data frame code, n_cells, x,
+#'   y) and edges (data frame from, to, length); NULL when not given).
 #' @importFrom checkmate assertFileExists
 #' @export
 
@@ -226,11 +196,42 @@ fb_refine_result <- function(
                    endian = "little")
   labels <- unlist(doc$labels)
   if (is.null(labels)) labels <- stats::setNames(character(0), character(0))
+  colours <- unlist(doc$colours)
   list(
     status = "applied", codes = codes, source = as.character(doc$source),
     labels = labels, history = as.character(unlist(doc$history)),
-    settings = doc$settings
+    settings = doc$settings,
+    colours = if (length(colours)) colours else NULL,
+    tree = .tree_from_json(doc$tree)
   )
+}
+
+
+# the tree of a result or of saved params as list(markers, scaling, nodes,
+# edges); nodes and edges as data frames (from rows of objects or from columns)
+.tree_from_json <- function(
+    tree
+) {
+  if (is.null(tree) || !length(tree$nodes)) return(NULL)
+  # read with simplifyVector = TRUE: rows of objects give a data frame,
+  # columns a named list of vectors (null read as NA), no row an empty list
+  as_df <- function(x, cols, types) {
+    n <- if (is.data.frame(x)) nrow(x) else if (length(x)) length(x[[1]]) else 0L
+    out <- lapply(seq_along(cols), function(i) {
+      v <- if (length(x)) x[[cols[i]]] else NULL
+      types[[i]](if (is.null(v)) rep(NA, n) else v)
+    })
+    names(out) <- cols
+    as.data.frame(out, stringsAsFactors = FALSE)
+  }
+  nodes <- as_df(tree$nodes, c("code", "n_cells", "x", "y"),
+                 list(as.integer, as.numeric, as.numeric, as.numeric))
+  edges <- as_df(tree$edges, c("from", "to", "length"),
+                 list(as.integer, as.integer, as.numeric))
+  list(markers = as.character(unlist(tree$markers)),
+       scaling = if (length(tree$scaling)) as.character(tree$scaling) else
+         NA_character_,
+       nodes = nodes, edges = edges)
 }
 
 
@@ -252,9 +253,17 @@ fb_refine_result <- function(
 #'   \code{\link{fb_analysis_info}}); NULL for NA.
 #' @param params list (saved as JSON) or string, the parameters of the method.
 #' @param markers character, the channels the clustering was computed on.
+#' @param colours named character, a colour of each cluster ("#rrggbb", names =
+#'   codes, code 0 for the unassigned cells), e.g. those of
+#'   \code{\link{fb_refine_result}}; kept in the params, read back with
+#'   \code{\link{fb_cluster_colours}}.
+#' @param tree list, the minimum spanning tree of the clusters as
+#'   \code{\link{fb_refine_result}} returns it; kept in the params, read back
+#'   with \code{\link{fb_cluster_tree}}.
 #'
 #' @return the flowBunch (not saved: use fb_write with write_exprs = TRUE).
 #' @importFrom checkmate assertClass assertIntegerish assertString
+#'   assertCharacter assertList
 #' @export
 
 fb_add_clustering <- function(
@@ -267,13 +276,19 @@ fb_add_clustering <- function(
     source = NULL,
     method = NULL,
     params = NULL,
-    markers = NULL
+    markers = NULL,
+    colours = NULL,
+    tree = NULL
 ) {
   assertClass(fb, "flowBunch")
   assertString(name, min.chars = 1)
   .check_new_analysis(fb, name)
   assertIntegerish(codes, lower = 0, any.missing = FALSE,
                    len = nrow(fb@exprs))
+  assertCharacter(colours, pattern = "^#[0-9A-Fa-f]{6}$", any.missing = FALSE,
+                  names = "unique", null.ok = TRUE)
+  assertList(tree, null.ok = TRUE)
+  params <- .cluster_params(params, colours, tree)
   if (is.null(channel))
     channel <- make.unique(c(colnames(fb@exprs), name), sep = "_")[
       ncol(fb@exprs) + 1]
@@ -299,4 +314,123 @@ fb_add_clustering <- function(
   fb@histo <- c(fb@histo, list("add_clustering", name, channel,
                                sum(levels > 0L)))
   fb
+}
+
+
+# The params of a clustering with its colours and its tree. They are stored by
+# columns, with the positions rounded, so that the text stays short (the sheet
+# analysis_info of the xlsx holds at most 32767 characters in a cell).
+.cluster_params <- function(
+    params,
+    colours,
+    tree
+) {
+  if (is.null(colours) && is.null(tree)) return(params)
+  if (is.character(params) && length(params) == 1 && !is.na(params))
+    params <- jsonlite::fromJSON(params, simplifyVector = FALSE)
+  if (is.null(params) || (length(params) == 1 && is.na(params[[1]])))
+    params <- list()
+  if (!is.null(colours)) params$colours <- as.list(colours)
+  if (!is.null(tree)) {
+    n <- tree$nodes
+    e <- tree$edges
+    if (is.null(e)) e <- data.frame(from = integer(0), to = integer(0),
+                                    length = numeric(0))
+    params$tree <- list(
+      markers = I(as.character(tree$markers)),
+      scaling = if (is.null(tree$scaling)) NA_character_ else
+        as.character(tree$scaling),
+      nodes = list(code = I(as.integer(n$code)),
+                   n_cells = I(as.numeric(n$n_cells)),
+                   x = I(round(as.numeric(n$x), 4)),
+                   y = I(round(as.numeric(n$y), 4))),
+      edges = list(from = I(as.integer(e$from)), to = I(as.integer(e$to)),
+                   length = I(signif(as.numeric(e$length), 6)))
+    )
+  }
+  # as text here, so that a position not known (no marker in use) is null
+  as.character(jsonlite::toJSON(params, auto_unbox = TRUE, digits = NA,
+                                null = "null", na = "null"))
+}
+
+# the params of a clustering as a list, NULL when it has none
+.cluster_params_list <- function(
+    fb,
+    name
+) {
+  info <- fb_analysis_info(fb, name)
+  if (!nrow(info)) stop("No analysis named '", name, "'.", call. = FALSE)
+  p <- info$params[1]
+  if (is.na(p) || !nzchar(p)) return(NULL)
+  tryCatch(jsonlite::fromJSON(p, simplifyVector = TRUE),
+           error = function(e) NULL)
+}
+
+
+#' @title fb_cluster_colours
+#'
+#' @description The colours given to the clusters of a clustering, e.g. by
+#'   cluster_refine (see \code{\link{fb_add_clustering}}).
+#'
+#' @param fb flowBunch
+#' @param name string, the name of the clustering.
+#' @param fallback logical: when the clustering has no colours, give the
+#'   palette "Dark 3" of \code{grDevices::hcl.colors} by code (code 0 in grey)
+#'   for the codes of the cells, instead of NULL.
+#'
+#' @return a named character ("#rrggbb", names = codes, "0" for the unassigned
+#'   cells), or NULL when the clustering has no colours (and no fallback).
+#' @importFrom checkmate assertClass assertString assertFlag
+#' @export
+
+fb_cluster_colours <- function(
+    fb,
+    name,
+    fallback = FALSE
+) {
+  assertClass(fb, "flowBunch")
+  assertString(name)
+  assertFlag(fallback)
+  colours <- unlist(.cluster_params_list(fb, name)$colours)
+  if (length(colours)) return(colours)
+  if (!fallback) return(NULL)
+  codes <- sort(unique(.clustering_codes(fb, name)$codes))
+  pal <- grDevices::hcl.colors(max(c(codes, 1L)), "Dark 3")
+  out <- ifelse(codes == 0L, "#969696", pal[pmax(codes, 1L)])
+  out <- vapply(out, function(x) substr(x, 1, 7), "")
+  stats::setNames(out, as.character(codes))
+}
+
+
+#' @title fb_cluster_tree
+#'
+#' @description The minimum spanning tree of the clusters of a clustering, as
+#'   cluster_refine drew it (see \code{\link{fb_add_clustering}}): it joins the
+#'   cluster medians on the markers in use, each divided by its spread, with
+#'   the shortest total length.
+#'
+#' @param fb flowBunch
+#' @param name string, the name of the clustering.
+#'
+#' @return NULL when the clustering has no tree, else a list: markers (the
+#'   markers of the medians), scaling (text), nodes (data frame: code, n_cells,
+#'   x, y, colour; x and y in arbitrary units, NA when no marker was in use,
+#'   colour NA when unknown) and edges (data frame: from, to, the codes they
+#'   join, and length, in the scaled space).
+#' @importFrom checkmate assertClass assertString
+#' @export
+
+fb_cluster_tree <- function(
+    fb,
+    name
+) {
+  assertClass(fb, "flowBunch")
+  assertString(name)
+  p <- .cluster_params_list(fb, name)
+  tree <- .tree_from_json(p$tree)
+  if (is.null(tree)) return(NULL)
+  colours <- unlist(p$colours)
+  tree$nodes$colour <- if (length(colours))
+    unname(colours[as.character(tree$nodes$code)]) else NA_character_
+  tree
 }

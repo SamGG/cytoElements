@@ -12,7 +12,11 @@ fb_refine_result(file)
 \value{
 a list: status ("applied" or "cancelled") and, when applied, codes
 (integer, one per cell), source (the clustering it started from), labels
-(named character, names = codes), history (character) and settings.
+(named character, names = codes), history (character), settings, colours
+(named character "#rrggbb", names = codes, code 0 included; NULL when the
+browser did not give them) and tree (the minimum spanning tree of the
+clusters: a list of markers, scaling, nodes (data frame code, n_cells, x,
+y) and edges (data frame from, to, length); NULL when not given).
 }
 \description{
 Read the result written by cluster_refine.

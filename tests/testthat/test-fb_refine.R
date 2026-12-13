@@ -119,6 +119,89 @@ write_result <- function(d, codes, status = "applied") {
   file.path(d, "result.json")
 }
 
+# colours and tree as cluster_refine >= 0.3.0 writes them (rows of objects)
+refine_extras <- list(
+  colours = list("0" = "#969696", "1" = "#f20c0c", "7" = "#1a8cd9"),
+  tree = list(
+    markers = list("CD3", "CD4"), scaling = "median / IQR_marker (q25-q75)",
+    nodes = list(
+      list(code = 1, n_cells = 2, x = -0.5, y = 0.25, colour = "#f20c0c"),
+      list(code = 7, n_cells = 2, x = 0.5, y = -0.25, colour = "#1a8cd9")),
+    edges = list(list(from = 1, to = 7, length = 2.5))
+  )
+)
+
+test_that("fb_refine_result reads the colours and the tree when given", {
+  d <- new_dir()
+  codes <- c(0L, 1L, 7L, 7L, 1L)
+  r <- fb_refine_result(write_result(d, codes))
+  expect_null(r$colours)
+  expect_null(r$tree)
+  f <- file.path(d, "result.json")
+  doc <- jsonlite::read_json(f)
+  jsonlite::write_json(c(doc, refine_extras), f, auto_unbox = TRUE)
+  r <- fb_refine_result(f)
+  expect_identical(r$colours,
+                   c("0" = "#969696", "1" = "#f20c0c", "7" = "#1a8cd9"))
+  expect_identical(r$tree$markers, c("CD3", "CD4"))
+  expect_identical(r$tree$nodes, data.frame(
+    code = c(1L, 7L), n_cells = c(2, 2), x = c(-0.5, 0.5), y = c(0.25, -0.25)))
+  expect_identical(r$tree$edges, data.frame(from = 1L, to = 7L, length = 2.5))
+  # no marker in use: positions null, no edge
+  extras <- refine_extras
+  extras$tree$nodes <- lapply(extras$tree$nodes, function(n) {
+    n$x <- NULL; n$y <- NULL; n
+  })
+  extras$tree$edges <- list()
+  jsonlite::write_json(c(doc, extras), f, auto_unbox = TRUE)
+  r <- fb_refine_result(f)
+  expect_true(all(is.na(r$tree$nodes$x)))
+  expect_identical(nrow(r$tree$edges), 0L)
+})
+
+test_that("the colours and the tree of a clustering are kept with it", {
+  dir <- new_dir()
+  fb <- make_fb(dir)
+  fb@exprs <- data.frame(CD3 = rnorm(6), file_no = 1L, cell_no = 1:6)
+  codes <- c(0L, 1L, 7L, 7L, 1L, 1L)
+  d <- new_dir()
+  f <- write_result(d, codes)
+  doc <- jsonlite::read_json(f)
+  jsonlite::write_json(c(doc, refine_extras), f, auto_unbox = TRUE)
+  r <- fb_refine_result(f)
+  fb2 <- fb_add_clustering(fb, r$codes, "refined", labels = r$labels,
+                           params = list(note = "kept"),
+                           colours = r$colours, tree = r$tree)
+  expect_identical(fb_cluster_colours(fb2, "refined"), r$colours)
+  fb_write(fb2, write_exprs = TRUE)
+  back <- suppressMessages(
+    fb_open(project_dir = dir, from = "rdata", check_fcs = FALSE))
+  expect_identical(fb_cluster_colours(back, "refined"), r$colours)
+  tree <- fb_cluster_tree(back, "refined")
+  expect_identical(tree$markers, c("CD3", "CD4"))
+  expect_identical(tree$nodes$code, c(1L, 7L))
+  expect_identical(tree$nodes$colour, c("#f20c0c", "#1a8cd9"))
+  expect_equal(tree$nodes$x, c(-0.5, 0.5))
+  expect_identical(tree$edges, r$tree$edges)
+  params <- jsonlite::fromJSON(fb_analysis_info(back, "refined")$params)
+  expect_identical(params$note, "kept")
+  # a clustering without them
+  fb3 <- fb_add_clustering(fb, codes, "plain")
+  expect_null(fb_cluster_colours(fb3, "plain"))
+  expect_null(fb_cluster_tree(fb3, "plain"))
+  expect_error(fb_cluster_tree(fb3, "nope"), "No analysis")
+  expect_error(fb_add_clustering(fb, codes, "x", colours = c("1" = "red")),
+               "pattern")
+})
+
+test_that("a text too long for an Excel cell is cut in the xlsx only", {
+  df <- data.frame(name = "a", params = strrep("x", 40000))
+  out <- .xlsx_cell_texts(df)
+  expect_identical(nchar(out$params), 32767L)
+  expect_match(out$params, "whole text is in the json")
+  expect_identical(out$name, "a")
+})
+
 test_that("fb_refine_result reads an applied or a cancelled result", {
   d <- new_dir()
   codes <- c(0L, 1L, 7L, 7L, 32767L)

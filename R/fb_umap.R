@@ -97,8 +97,11 @@ fb_umap_nn <- function(
                      "another way")))
   if (!identical(p$nn_key_md5, .cells_key_md5(fb@exprs)))
     return(no(paste0("'", name, "' was computed on other cells")))
-  if (is.null(p$k) || k > p$k)
-    return(no(paste0("'", name, "' saved ", p$k, " neighbors, fewer than ",
+  # the number of columns saved (the cell itself included): nn_k, else k
+  # (UMAPs saved before nn_k)
+  saved_k <- if (!is.null(p$nn_k)) p$nn_k else p$k
+  if (is.null(saved_k) || k > saved_k)
+    return(no(paste0("'", name, "' saved ", saved_k, " neighbors, fewer than ",
                      k)))
   idx <- .npy_read(files[1])
   dist <- .npy_read(files[2])
@@ -195,7 +198,7 @@ fb_umap <- function(
     stop("Too few cells (", nrow(cells), ") for ", n_neighbors, " neighbors.",
          call. = FALSE)
 
-  if (is.null(markers)) markers <- .default_markers(fb)
+  if (is.null(markers)) markers <- fb_default_markers(fb)
   assertCharacter(markers, min.len = 2, any.missing = FALSE, unique = TRUE)
   absent <- setdiff(markers, colnames(cells))
   if (length(absent))
@@ -205,7 +208,7 @@ fb_umap <- function(
   if (length(results))
     stop("Channel(s) that are results of an analysis, not markers: ",
          paste(results, collapse = ", "), call. = FALSE)
-  x <- .refine_values(fb, markers)
+  x <- fb_marker_values(fb, markers)
   empty <- rowSums(!is.finite(x)) > 0
   if (any(empty))
     stop(sum(empty), " cell(s) without a value in a marker: they cannot be ",
@@ -257,7 +260,8 @@ fb_umap <- function(
     n_epochs = n_epochs, min_dist = if (method == "umap") min_dist,
     bandwidth = bandwidth, init = init, seed = seed, cores = cores,
     store_model = ret_model, uwot = as.character(utils::packageVersion("uwot")),
-    k = ncol(nn_out$idx), nn_key_md5 = key_md5, transform = transform,
+    k = ncol(nn_out$idx), nn_k = ncol(nn_out$idx), nn_key_md5 = key_md5,
+    transform = transform,
     nn_from = if (!is.null(nn)) nn_from
   )
   params <- params[!vapply(params, is.null, logical(1))]
