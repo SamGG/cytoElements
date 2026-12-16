@@ -56,5 +56,7 @@ Suggests:
     igraph,
     bluster,
     BiocNeighbors (>= 2.0.0),
-    pheatmap
+    pheatmap,
+    FlowSOM,
+    ConsensusClusterPlus
 VignetteBuilder: knitr
