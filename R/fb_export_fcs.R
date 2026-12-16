@@ -203,7 +203,10 @@ fb_astrolabe_export <- function(
 #'   The events drawn for a file depend on the seed and its file_no only (same
 #'   draws as \code{\link{fb_load_cells}}), so they are the same whatever the
 #'   grouping. A file without compensation matrix is exported as it is, with a
-#'   warning. The SPILL keyword is not kept: the values are compensated.
+#'   warning. The SPILL keyword is not kept: the values are compensated. The
+#'   files get the cytometer model ($CYT) of the flowBunch when it has one
+#'   (\code{\link{fb_cytometer_model}}); with \code{by = "file"}, each file
+#'   also gets the $TIMESTEP of its source FCS file, to read the Time channel.
 #'   Nothing is left on disk when an error stops the export.
 #'
 #'   The files are named \code{<name>_<batch>.fcs}, \code{<name>_<condition>.fcs}
@@ -444,8 +447,10 @@ fb_export_fcs <- function(
   done <- FALSE
   on.exit(if (!done) unlink(written), add = TRUE)
   kept <- vector("list", n_files)        # the cells of each file, for exprs
+  model <- fb_cytometer_model(fb)
   for (g in seq_along(groups)) {
     rows <- which(group_key == groups[g])
+    timestep <- NULL
     parts <- vector("list", length(rows))
     for (k in seq_along(rows)) {
       i <- rows[k]
@@ -453,6 +458,8 @@ fb_export_fcs <- function(
         message(sprintf("reading FCS %s", basename(pheno$file_name[i])))
       ff <- do.call("read.FCS", c(paths[i], read_options))
       manifest$events[i] <- nrow(ff)
+      # one file per FCS file: its time step, to read the Time channel
+      if (by == "file") timestep <- flowCore::keyword(ff)[["$TIMESTEP"]]
       cell_idx <- .draw_events(
         nrow(ff), counts[i], file_seeds[pheno$file_no[i]], strict = TRUE,
         what = basename(pheno$file_name[i])
@@ -479,8 +486,12 @@ fb_export_fcs <- function(
     if (max(mat[, "cell_no"]) > 2^24)
       stop("An FCS file holds floating point numbers: the row of an event ",
            "cannot be written exactly beyond 16,777,216.", call. = FALSE)
+    keywords <- list()
+    if (!is.na(model)) keywords[["$CYT"]] <- model
+    if (length(timestep) == 1 && !is.na(timestep) && nzchar(timestep))
+      keywords[["$TIMESTEP"]] <- as.character(timestep)
     .write_fcs_export(fb, mat, out_paths[g], fcs_colnames, seed, transform,
-                     manifest$compensation[rows])
+                     manifest$compensation[rows], keywords)
     written <- c(written, out_paths[g])
     if (verbose)
       message(sprintf("wrote %s (%d cells)", out_names[g], nrow(mat)))
@@ -545,7 +556,8 @@ fb_export_fcs <- function(
     fcs_colnames,
     seed,
     transform,
-    compensation
+    compensation,
+    keywords = list()
 ) {
   ff <- flowFrame(mat)
   antigen <- fcs_colnames
@@ -564,7 +576,10 @@ fb_export_fcs <- function(
   # Remove flowCore keywords
   kept <- !grepl("^flowCore_\\$", names(desc))
   kept <- kept & !grepl("(transformation|FILENAME)", names(desc))
-  ff@description <- desc[kept]
+  desc <- desc[kept]
+  # the cytometer model and the time step of the source files
+  for (k in names(keywords)) desc[[k]] <- keywords[[k]]
+  ff@description <- desc
   # Write
   write.FCS(ff, path, delimiter = "\f")
   invisible(path)

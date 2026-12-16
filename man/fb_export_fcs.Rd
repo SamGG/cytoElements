@@ -100,7 +100,10 @@ An empty value (NA, blank or the text "NA") has the code 0 and the label
 The events drawn for a file depend on the seed and its file_no only (same
 draws as \code{\link{fb_load_cells}}), so they are the same whatever the
 grouping. A file without compensation matrix is exported as it is, with a
-warning. The SPILL keyword is not kept: the values are compensated.
+warning. The SPILL keyword is not kept: the values are compensated. The
+files get the cytometer model ($CYT) of the flowBunch when it has one
+(\code{\link{fb_cytometer_model}}); with \code{by = "file"}, each file
+also gets the $TIMESTEP of its source FCS file, to read the Time channel.
 Nothing is left on disk when an error stops the export.
 
 The files are named \code{<name>_<batch>.fcs}, \code{<name>_<condition>.fcs}

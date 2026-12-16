@@ -149,6 +149,9 @@ fb_init_from_files <- function(
   fb@input$files <- files
   fb@input$dirn <- fb_slash(dirname)
   fb@input$pattern <- pattern
+  # the cytometer model ($CYT), when all the files share one
+  fb@input$cytometer_model <- .single_cytometer(
+    if ("CYT" %in% colnames(fscan)) fscan[, "CYT"] else NA_character_)
   # return
   message("Initialization done.")
   if (verbose) {
@@ -158,4 +161,47 @@ fb_init_from_files <- function(
     message(sprintf("Cells/rows: %d  (%s)", sum(pheno$TOT), paste(quantile(pheno$TOT), collapse = "/")))
   }
   fb
+}
+
+
+# The cytometer model shared by all the FCS files ($CYT), or NA when they have
+# none or several (a message names them, with their numbers of files)
+.single_cytometer <- function(
+    cyt
+) {
+  cyt <- trimws(as.character(cyt))
+  cyt[!is.na(cyt) & !nzchar(cyt)] <- NA_character_
+  models <- unique(cyt[!is.na(cyt)])
+  if (length(models) == 1 && !anyNA(cyt)) return(models)
+  if (length(models)) {
+    counts <- table(ifelse(is.na(cyt), "(none)", cyt))
+    message("FCS files of several cytometers: ",
+            paste(sprintf("%s (%d file%s)", names(counts), as.integer(counts),
+                          ifelse(counts > 1, "s", "")), collapse = ", "),
+            ". No cytometer model is recorded.")
+  }
+  NA_character_
+}
+
+
+#' @title fb_cytometer_model
+#'
+#' @description The cytometer model of the FCS files of a flowBunch (keyword
+#'   $CYT), recorded by \code{\link{fb_init_from_files}} when all the files
+#'   share one.
+#'
+#' @param fb flowBunch
+#'
+#' @return a string, or NA when the files have none or several (or when the
+#'   flowBunch was created before it was recorded, or from a CSV file).
+#'
+#' @importFrom checkmate assertClass
+#' @export
+fb_cytometer_model <- function(
+    fb
+) {
+  assertClass(fb, "flowBunch")
+  model <- fb@input$cytometer_model
+  if (length(model) != 1 || is.na(model) || !nzchar(model)) NA_character_ else
+    as.character(model)
 }
